@@ -28,4 +28,15 @@ enum AppIdentity {
     static var statusItemAutosaveName: String {
         isDevBuild ? "macMenderDev.StatusItem" : "macMender.StatusItem"
     }
+
+    /// macOS 27.3 replaced the Accessibility toggle list for window/input utilities with
+    /// "System & App Protection Override" (+ -> Recently Requested -> Bypass System Protections).
+    static var usesProtectionOverrideUI: Bool {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return v.majorVersion > 27 || (v.majorVersion == 27 && v.minorVersion >= 3)
+    }
+
+    static var accessibilityPermissionTitle: String {
+        usesProtectionOverrideUI ? "System & App Protection Override" : "Accessibility"
+    }
 }

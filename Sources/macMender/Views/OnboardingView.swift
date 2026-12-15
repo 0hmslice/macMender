@@ -186,9 +186,9 @@ struct OnboardingView: View {
     private var permissionsStep: some View {
         Section {
             PermissionSettingsRow(
-                title: "Accessibility",
+                title: AppIdentity.accessibilityPermissionTitle,
                 detail: "Required. Lets \(appName) see Dock icons, switch and snap windows, auto-paste from Clipboard History, and handle scrolling.",
-                systemImage: "accessibility",
+                systemImage: AppIdentity.usesProtectionOverrideUI ? "shield.lefthalf.filled.badge.checkmark" : "accessibility",
                 tint: .blue,
                 state: appModel.permissions.accessibility,
                 request: {
@@ -199,8 +199,7 @@ struct OnboardingView: View {
             )
 
             if appModel.permissions.accessibility != .granted {
-                PermissionDragToAddGuide(
-                    targetPaneName: "Accessibility",
+                PermissionOnboardingGuide(
                     openSettingsAction: {
                         appModel.permissions.requestAccessibility()
                         appModel.permissions.openAccessibilitySettings()
@@ -211,9 +210,13 @@ struct OnboardingView: View {
             Text("Required Permission")
         } footer: {
             HStack {
-                Text("Status updates automatically the moment you allow \(appName) in System Settings.")
+                Text(
+                    appModel.permissions.accessibility == .granted
+                        ? "\(AppIdentity.accessibilityPermissionTitle) is allowed — you're ready to continue."
+                        : "Status updates automatically the moment you allow \(appName) in System Settings."
+                )
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appModel.permissions.accessibility == .granted ? .green : .secondary)
                 Spacer()
                 Button("Check Again") { appModel.permissions.refresh() }
                     .controlSize(.small)
@@ -240,7 +243,7 @@ struct OnboardingView: View {
         if appModel.permissions.needsAttention {
             Section {
                 SettingsRow(
-                    title: "Accessibility is not allowed yet",
+                    title: "\(AppIdentity.accessibilityPermissionTitle) is not allowed yet",
                     detail: "Previews, window switching, and snapping stay off until it is. You can also do this later in Privacy.",
                     systemImage: "exclamationmark.triangle.fill",
                     tint: .orange

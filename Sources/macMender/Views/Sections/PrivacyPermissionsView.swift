@@ -7,12 +7,15 @@ struct PrivacyPermissionsView: View {
         SettingsPage(section: .privacy) {
             Section {
                 PermissionSettingsRow(
-                    title: "Accessibility",
-                    detail: "Required. Lets macMender see Dock icons, switch and arrange windows, and respond to shortcuts and scrolling.",
-                    systemImage: "accessibility",
+                    title: AppIdentity.accessibilityPermissionTitle,
+                    detail: "Required. Lets \(AppIdentity.displayName) see Dock icons, switch and arrange windows, and respond to shortcuts and scrolling.",
+                    systemImage: AppIdentity.usesProtectionOverrideUI ? "shield.lefthalf.filled.badge.checkmark" : "accessibility",
                     tint: .blue,
                     state: appModel.permissions.accessibility,
-                    request: appModel.permissions.requestAccessibility,
+                    request: {
+                        appModel.permissions.requestAccessibility()
+                        appModel.permissions.openAccessibilitySettings()
+                    },
                     openSettings: appModel.permissions.openAccessibilitySettings
                 )
                 PermissionSettingsRow(

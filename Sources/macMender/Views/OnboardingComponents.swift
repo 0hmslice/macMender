@@ -1,8 +1,300 @@
 import AppKit
 import SwiftUI
 
+/// Adaptive permission walkthrough:
+/// - On macOS 27.3+: shows the exact System & App Protection Override (+ -> Recently Requested) flow
+///   with a clear, honest explanation of macOS's warning and an animated mockup matching System Settings.
+/// - On macOS 14-27.2: shows the native Finder-style draggable app icon tile into the Accessibility list.
+struct PermissionOnboardingGuide: View {
+    var openSettingsAction: () -> Void
+
+    var body: some View {
+        if AppIdentity.usesProtectionOverrideUI {
+            ProtectionOverrideOnboardingGuide(openSettingsAction: openSettingsAction)
+        } else {
+            PermissionDragToAddGuide(
+                targetPaneName: "Accessibility",
+                openSettingsAction: openSettingsAction
+            )
+        }
+    }
+}
+
+// MARK: - macOS 27.3+ System & App Protection Override Guide
+
+private struct ProtectionOverrideOnboardingGuide: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var openSettingsAction: () -> Void
+
+    @State private var demoStep = 0 // 0 = click +, 1 = pick Recently Requested, 2 = granted
+    private var appName: String { AppIdentity.displayName }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Transparent plain-English explanation + single zero-friction CTA
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Allow \(appName) in 3 quick clicks")
+                        .font(.headline)
+                    Text("macOS 27.3 shows a strong warning here because window snapping, Dock previews, and ⌥ Tab need to see and move windows across your apps. \(appName) runs 100% locally — nothing is recorded or sent off your Mac.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Button("Open Settings…") {
+                    openSettingsAction()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+            }
+
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 18) {
+                    stepsColumn
+                        .frame(minWidth: 250, maxWidth: .infinity, alignment: .leading)
+                    ProtectionOverrideMockup(step: demoStep)
+                }
+                VStack(alignment: .leading, spacing: 14) {
+                    stepsColumn
+                    ProtectionOverrideMockup(step: demoStep)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
+            }
+            .padding(.vertical, 2)
+
+            HStack(alignment: .center, spacing: 8) {
+                Image(systemName: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("Tip: Click (i) next to \(appName) afterwards if you'd like to turn off the menu bar Live Activity indicator.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button("Reveal in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                }
+                .buttonStyle(.link)
+                .controlSize(.small)
+            }
+        }
+        .padding(.vertical, 6)
+        .task(id: reduceMotion) {
+            guard !reduceMotion else {
+                demoStep = 2
+                return
+            }
+            while !Task.isCancelled {
+                withAnimation(.easeInOut(duration: 0.25)) { demoStep = 0 }
+                try? await Task.sleep(for: .milliseconds(1300))
+                withAnimation(.easeInOut(duration: 0.25)) { demoStep = 1 }
+                try? await Task.sleep(for: .milliseconds(1500))
+                withAnimation(.easeInOut(duration: 0.25)) { demoStep = 2 }
+                try? await Task.sleep(for: .milliseconds(1700))
+            }
+        }
+    }
+
+    private var stepsColumn: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            stepRow(
+                number: 1,
+                title: "Click Open Settings…",
+                detail: "Registers \(appName) in Recently Requested and opens System & App Protection Override.",
+                active: demoStep == 0
+            )
+            stepRow(
+                number: 2,
+                title: "Click + at the bottom of the list",
+                detail: "Pick \(appName) right from Recently Requested — no need to browse Finder.",
+                active: demoStep == 1
+            )
+            stepRow(
+                number: 3,
+                title: "Choose Allow System & App Protection Override",
+                detail: "Confirm with Touch ID or your password. Onboarding detects it automatically.",
+                active: demoStep == 2
+            )
+        }
+    }
+
+    private func stepRow(number: Int, title: String, detail: String, active: Bool) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Text("\(number)")
+                .font(.caption.bold())
+                .foregroundStyle(.white)
+                .frame(width: 20, height: 20)
+                .background(active ? Color.accentColor : Color.secondary.opacity(0.45), in: Circle())
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(active ? .primary : .secondary)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: active)
+    }
+}
+
+private struct ProtectionOverrideMockup: View {
+    var step: Int
+    private var appName: String { AppIdentity.displayName }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Header bar matching macOS 27.3 System Settings
+            HStack(spacing: 5) {
+                Circle().fill(Color.red.opacity(0.65)).frame(width: 7, height: 7)
+                Circle().fill(Color.yellow.opacity(0.65)).frame(width: 7, height: 7)
+                Circle().fill(Color.green.opacity(0.65)).frame(width: 7, height: 7)
+                Spacer(minLength: 4)
+                Text("System & App Protection Override")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 9)
+            .padding(.bottom, 7)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                mockRow(title: "Terminal.app", showWarning: true, highlighted: false)
+
+                if step == 2 {
+                    mockRow(title: "\(appName).app", showWarning: true, highlighted: true, showAppIcon: true)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                } else if step == 1 {
+                    // Recently Requested popover preview
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Recently Requested")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Image(nsImage: MacMenderBrandAssets.applicationIconImage)
+                                .resizable()
+                                .interpolation(.high)
+                                .frame(width: 16, height: 16)
+                                .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+                            Text(appName)
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                            Spacer()
+                            Text("Select")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor, in: Capsule())
+                        }
+                    }
+                    .padding(7)
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(Color.accentColor.opacity(0.45), lineWidth: 1)
+                    }
+                    .transition(.opacity)
+                } else {
+                    mockRow(title: "Other App.app", showWarning: true, highlighted: false)
+                }
+
+                Spacer(minLength: 4)
+
+                // Bottom + / - bar matching macOS 27.3 System Settings
+                HStack(spacing: 8) {
+                    Text("+")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(step == 0 ? .white : .secondary)
+                        .frame(width: 22, height: 18)
+                        .background(
+                            step == 0 ? Color.accentColor : Color.secondary.opacity(0.15),
+                            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        )
+                        .scaleEffect(step == 0 ? 1.12 : 1.0)
+                    Text("−")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if step == 2 {
+                        Label("Allowed", systemImage: "checkmark.circle.fill")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.green)
+                    } else if step == 0 {
+                        Text("Click +")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+            }
+            .padding(10)
+        }
+        .frame(width: 222, height: 162, alignment: .topLeading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: MacMenderRadius.content, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: MacMenderRadius.content, style: .continuous)
+                .stroke(
+                    step == 2 ? Color.green.opacity(0.55) : Color.accentColor.opacity(0.32),
+                    lineWidth: step == 2 ? 1.5 : 1
+                )
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Preview of System and App Protection Override in System Settings showing how to click plus and select \(appName)")
+    }
+
+    private func mockRow(title: String, showWarning: Bool, highlighted: Bool, showAppIcon: Bool = false) -> some View {
+        HStack(spacing: 7) {
+            if showAppIcon {
+                Image(nsImage: MacMenderBrandAssets.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 18, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(.secondary.opacity(0.24))
+                    .frame(width: 18, height: 18)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 10.5, weight: highlighted ? .semibold : .regular))
+                    .lineLimit(1)
+                if showWarning {
+                    HStack(spacing: 3) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.system(size: 8))
+                            .foregroundStyle(.red)
+                        Text("Control your entire Mac")
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "info.circle")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(
+            highlighted ? Color.green.opacity(0.12) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+        )
+    }
+}
+
+// MARK: - macOS 14-27.2 Native Drag-to-Accessibility Guide
+
 /// Interactive visual guide showing how to drag the app icon directly from Onboarding
-/// into System Settings -> Privacy & Security -> Accessibility (or Screen Recording).
+/// into System Settings -> Privacy & Security -> Accessibility on macOS 14-27.2.
 struct PermissionDragToAddGuide: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var targetPaneName: String = "Accessibility"
@@ -95,7 +387,6 @@ struct PermissionDragToAddGuide: View {
 
     private var dragMotionTrack: some View {
         ZStack {
-            // Dashed guide path
             HStack(spacing: 4) {
                 ForEach(0..<5, id: \.self) { _ in
                     Capsule()
@@ -107,7 +398,6 @@ struct PermissionDragToAddGuide: View {
                     .foregroundStyle(Color.accentColor.opacity(0.75))
             }
 
-            // Gliding ghost icon illustrating the drag motion
             if !reduceMotion {
                 Image(nsImage: MacMenderBrandAssets.applicationIconImage)
                     .resizable()
@@ -137,8 +427,6 @@ struct PermissionDragToAddGuide: View {
     }
 }
 
-/// Real AppKit NSDraggingSource tile that writes a native `public.file-url` for the running `.app`
-/// bundle, matching Finder's drag behavior so System Settings accepts drops reliably.
 private struct DraggableAppTile: View {
     @State private var isHovered = false
     private var appName: String { AppIdentity.displayName }
@@ -177,7 +465,6 @@ private struct DraggableAppTile: View {
             .padding(.vertical, 12)
             .allowsHitTesting(false)
 
-            // Full-tile invisible native drag surface so grabbing anywhere on the tile drags the .app
             NativeAppDragSurface(appURL: Bundle.main.bundleURL)
         }
         .frame(width: 176, height: 150)
