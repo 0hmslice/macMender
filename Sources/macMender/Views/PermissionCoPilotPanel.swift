@@ -34,16 +34,20 @@ final class PermissionCoPilotController {
             }
         )
 
-        let hosting = NSHostingController(rootView: rootView)
-        hosting.sizingOptions = [.preferredContentSize]
+        let cardWidth: CGFloat = 324
+        let cardHeight: CGFloat = AppIdentity.usesProtectionOverrideUI ? 296 : 210
+
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.frame = NSRect(x: 0, y: 0, width: cardWidth, height: cardHeight)
+        hostingView.autoresizingMask = [.width, .height]
 
         let targetPanel: NSPanel
         if let existing = panel {
-            existing.contentViewController = hosting
+            existing.contentView = hostingView
             targetPanel = existing
         } else {
             let newPanel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+                contentRect: NSRect(x: 0, y: 0, width: cardWidth, height: cardHeight),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
@@ -56,23 +60,20 @@ final class PermissionCoPilotController {
             newPanel.hasShadow = true
             newPanel.isMovableByWindowBackground = true
             newPanel.hidesOnDeactivate = false
-            newPanel.contentViewController = hosting
+            newPanel.contentView = hostingView
             self.panel = newPanel
             targetPanel = newPanel
         }
 
-        // Size to fit content and anchor neatly in the top-right corner of the active screen
-        // so it stays beside System Settings without blocking its controls.
-        let fittingSize = hosting.view.fittingSize
-        let width = max(316, fittingSize.width)
-        let height = max(180, fittingSize.height)
+        // Anchor neatly in the top-right corner of the active screen so it stays beside
+        // System Settings without blocking its controls.
         let screen = NSScreen.main ?? NSScreen.screens.first
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let origin = NSPoint(
-            x: visible.maxX - width - 22,
-            y: visible.maxY - height - 22
+            x: visible.maxX - cardWidth - 22,
+            y: visible.maxY - cardHeight - 22
         )
-        targetPanel.setFrame(NSRect(origin: origin, size: NSSize(width: width, height: height)), display: true)
+        targetPanel.setFrame(NSRect(origin: origin, size: NSSize(width: cardWidth, height: cardHeight)), display: false)
 
         targetPanel.alphaValue = 0
         targetPanel.orderFrontRegardless()
@@ -137,13 +138,15 @@ private struct PermissionCoPilotView: View {
                 stepsBody
             }
 
+            Spacer(minLength: 0)
+
             Divider()
                 .opacity(0.45)
 
             footer
         }
         .padding(14)
-        .frame(width: 316, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
