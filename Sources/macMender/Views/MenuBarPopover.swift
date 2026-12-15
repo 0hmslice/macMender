@@ -68,13 +68,6 @@ struct MenuBarPopover: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Image(nsImage: MacMenderBrandAssets.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: 34, height: 34)
-                .accessibilityHidden(true)
-
             VStack(alignment: .leading, spacing: 1) {
                 Text("macMender")
                     .font(.headline)
