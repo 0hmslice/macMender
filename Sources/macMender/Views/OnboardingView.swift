@@ -33,10 +33,14 @@ struct OnboardingView: View {
         }
         .onDisappear {
             appModel.permissions.stopOnboardingPermissionPolling()
+            PermissionCoPilotController.shared.dismiss()
         }
         .onChange(of: step) { _, newStep in
             appModel.permissions.refresh()
             updatePollingForStep(newStep)
+            if newStep != .permissions {
+                PermissionCoPilotController.shared.dismiss()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             appModel.permissions.refresh()
@@ -185,24 +189,27 @@ struct OnboardingView: View {
     @ViewBuilder
     private var permissionsStep: some View {
         Section {
-            PermissionSettingsRow(
+            SettingsRow(
                 title: AppIdentity.accessibilityPermissionTitle,
                 detail: "Required. Lets \(appName) see Dock icons, switch and snap windows, auto-paste from Clipboard History, and handle scrolling.",
                 systemImage: AppIdentity.usesProtectionOverrideUI ? "shield.lefthalf.filled.badge.checkmark" : "accessibility",
-                tint: .blue,
-                state: appModel.permissions.accessibility,
-                request: {
-                    appModel.permissions.requestAccessibility()
-                    appModel.permissions.openAccessibilitySettings()
-                },
-                openSettings: appModel.permissions.openAccessibilitySettings
-            )
+                tint: .blue
+            ) {
+                if appModel.permissions.accessibility == .granted {
+                    SettingsStatusBadge(title: "Allowed", tone: .active)
+                } else {
+                    Button("Set Up Access") {
+                        startGuidedPermissionSetup()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                }
+            }
 
             if appModel.permissions.accessibility != .granted {
                 PermissionOnboardingGuide(
                     openSettingsAction: {
-                        appModel.permissions.requestAccessibility()
-                        appModel.permissions.openAccessibilitySettings()
+                        startGuidedPermissionSetup()
                     }
                 )
             }
@@ -283,6 +290,24 @@ struct OnboardingView: View {
             )
             .disabled(!appModel.loginItems.canManageLaunchAtLogin)
         }
+    }
+
+    private func startGuidedPermissionSetup() {
+        appModel.permissions.requestAccessibility()
+        appModel.permissions.openAccessibilitySettings()
+        PermissionCoPilotController.shared.show(
+            permissions: appModel.permissions,
+            onReopenSettings: {
+                appModel.permissions.openAccessibilitySettings()
+            },
+            onGranted: {
+                appModel.activateApp()
+                _ = appModel.focusPreferencesWindow()
+                if step == .permissions {
+                    step = .finish
+                }
+            }
+        )
     }
 
     private func tip(_ title: String, _ detail: String, _ section: SettingsSection) -> some View {
