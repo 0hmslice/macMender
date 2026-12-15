@@ -157,7 +157,6 @@ final class LauncherService: ObservableObject {
     func start() {
         isRuntimeActive = true
         appCatalog.refreshIfNeeded()
-        _ = ensurePanel()
         syncHotkeys()
     }
 
