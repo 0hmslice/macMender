@@ -5,7 +5,6 @@ import SwiftUI
 struct OnboardingView: View {
     @ObservedObject var appModel: AppModel
     @State private var step = OnboardingStep.initial
-    @State private var showDragGuide = true
 
     private static let maximumContentWidth: CGFloat = 640
     private var appName: String { AppIdentity.displayName }
@@ -192,23 +191,27 @@ struct OnboardingView: View {
                 systemImage: "accessibility",
                 tint: .blue,
                 state: appModel.permissions.accessibility,
-                request: appModel.permissions.requestAccessibility,
+                request: {
+                    appModel.permissions.requestAccessibility()
+                    appModel.permissions.openAccessibilitySettings()
+                },
                 openSettings: appModel.permissions.openAccessibilitySettings
             )
-            PermissionSettingsRow(
-                title: "Screen Recording",
-                detail: "Optional. Shows each window's contents in previews and the switcher. Without it you see app icons.",
-                systemImage: "rectangle.on.rectangle",
-                tint: .purple,
-                state: appModel.permissions.screenRecording,
-                request: appModel.permissions.requestScreenRecording,
-                openSettings: appModel.permissions.openScreenRecordingSettings
-            )
+
+            if appModel.permissions.accessibility != .granted {
+                PermissionDragToAddGuide(
+                    targetPaneName: "Accessibility",
+                    openSettingsAction: {
+                        appModel.permissions.requestAccessibility()
+                        appModel.permissions.openAccessibilitySettings()
+                    }
+                )
+            }
         } header: {
-            Text("macOS Permissions")
+            Text("Required Permission")
         } footer: {
             HStack {
-                Text("Approve \(appName) in System Settings — status updates automatically once allowed.")
+                Text("Status updates automatically the moment you allow \(appName) in System Settings.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -217,13 +220,18 @@ struct OnboardingView: View {
             }
         }
 
-        if appModel.permissions.accessibility != .granted {
-            Section {
-                DisclosureGroup("\(appName) is not in the list in System Settings", isExpanded: $showDragGuide) {
-                    PermissionDragToAddGuide()
-                        .padding(.vertical, 6)
-                }
-            }
+        Section {
+            PermissionSettingsRow(
+                title: "Screen Recording",
+                detail: "Optional. Shows live window thumbnails in Dock Previews and Window Switcher. Without it you still get app icons.",
+                systemImage: "rectangle.on.rectangle",
+                tint: .purple,
+                state: appModel.permissions.screenRecording,
+                request: appModel.permissions.requestScreenRecording,
+                openSettings: appModel.permissions.openScreenRecordingSettings
+            )
+        } header: {
+            Text("Optional Permission")
         }
     }
 
