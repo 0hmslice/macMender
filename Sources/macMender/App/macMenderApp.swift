@@ -115,8 +115,9 @@ private enum MacMenderLaunchBehavior {
             return .default
         }
 
+        let folderName = (Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true) ? "macMender-Dev" : "macMender"
         let configURL = supportDirectory
-            .appendingPathComponent("macMender", isDirectory: true)
+            .appendingPathComponent(folderName, isDirectory: true)
             .appendingPathComponent("config.json")
 
         guard let data = try? Data(contentsOf: configURL),

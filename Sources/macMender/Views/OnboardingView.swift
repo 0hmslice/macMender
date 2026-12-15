@@ -77,6 +77,18 @@ struct OnboardingView: View {
                 tint: SettingsSection.windowSwitcher.tint
             ) { EmptyView() }
             SettingsRow(
+                title: "Quick Launcher & Snap Assist",
+                detail: "Launch apps, run math, and snap windows side-by-side with a Windows-style split picker.",
+                systemImage: SettingsSection.launcher.symbolName,
+                tint: SettingsSection.launcher.tint
+            ) { EmptyView() }
+            SettingsRow(
+                title: "Clipboard History",
+                detail: "Recall, pin, and instant-paste recent copies from a lightweight floating popover.",
+                systemImage: SettingsSection.clipboard.symbolName,
+                tint: SettingsSection.clipboard.tint
+            ) { EmptyView() }
+            SettingsRow(
                 title: "Mouse & Trackpad",
                 detail: "Smooth the mouse wheel, set scroll direction for each device, and middle-click with a three-finger tap.",
                 systemImage: SettingsSection.input.symbolName,
@@ -109,6 +121,25 @@ struct OnboardingView: View {
                 isOn: appModel.profileBinding(\.windowSwitcher.enabled)
             )
             SettingsToggle(
+                "Quick Launcher & Window Snapping",
+                detail: "Open apps and clipboard with \(appModel.launcher.launcherShortcut.displaySymbol), and snap windows with Snap Assist.",
+                isOn: Binding(
+                    get: { appModel.launcher.isEnabled },
+                    set: {
+                        appModel.launcher.isEnabled = $0
+                        appModel.launcher.directSnapHotkeysEnabled = $0
+                    }
+                )
+            )
+            SettingsToggle(
+                "Clipboard History",
+                detail: "Open recent copies anywhere with \(appModel.clipboard.shortcut.displaySymbol).",
+                isOn: Binding(
+                    get: { appModel.clipboard.isEnabled },
+                    set: { appModel.clipboard.isEnabled = $0 }
+                )
+            )
+            SettingsToggle(
                 "Three-finger tap to middle-click",
                 detail: "Open links in new tabs and close tabs from the trackpad.",
                 isOn: Binding(
@@ -133,7 +164,7 @@ struct OnboardingView: View {
         Section {
             PermissionSettingsRow(
                 title: "Accessibility",
-                detail: "Required. Lets macMender see Dock icons, switch and arrange windows, and respond to shortcuts and scrolling.",
+                detail: "Required. Lets macMender see Dock icons, switch and snap windows, auto-paste from Clipboard History, and handle scrolling.",
                 systemImage: "accessibility",
                 tint: .blue,
                 state: appModel.permissions.accessibility,
@@ -191,6 +222,12 @@ struct OnboardingView: View {
             }
             if appModel.activeProfile.windowSwitcher.enabled {
                 tip("Hold ⌥ and press Tab", "Keep pressing Tab to move through windows; release ⌥ to switch.", .windowSwitcher)
+            }
+            if appModel.launcher.isEnabled {
+                tip("Press \(appModel.launcher.launcherShortcut.displaySymbol) for Quick Launcher", "Open your top apps, search clipboard or math, or switch to ⌘ Space in Launcher & Snapper.", .launcher)
+            }
+            if appModel.clipboard.isEnabled {
+                tip("Press \(appModel.clipboard.shortcut.displaySymbol) for Clipboard History", "Pick any recent copy to paste it right into your active app.", .clipboard)
             }
             if appModel.activeProfile.isThreeFingerTapEnabled {
                 tip("Tap a link with three fingers", "It opens in a new tab, just like a middle click.", .input)
