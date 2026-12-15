@@ -221,7 +221,7 @@ struct LauncherPanelView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            Text("macMender Launcher · \(service.shortcutPreset.displaySymbol)")
+            Text("macMender Launcher · \(service.launcherShortcut.displaySymbol)")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
             Spacer()

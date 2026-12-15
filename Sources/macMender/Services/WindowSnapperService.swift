@@ -65,13 +65,19 @@ final class WindowSnapperService {
         )
     }
 
-    /// Snaps the focused window of the specified application (or the current frontmost non-macMender app).
+    /// Snaps the focused window of the specified application (including macMender's own Settings window).
     func snap(_ action: WindowSnapAction, targetApplication: NSRunningApplication? = nil) -> WindowSnapResult {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let resolvedApp = resolveTargetApp(targetApplication)
+        if resolvedApp?.processIdentifier == ownPID {
+            return snapOwnWindow(action)
+        }
+
         guard AXIsProcessTrusted() else {
             return .permissionRequired
         }
 
-        guard let app = resolveTargetApp(targetApplication) else {
+        guard let app = resolvedApp else {
             return .noActiveWindow
         }
 
@@ -117,11 +123,17 @@ final class WindowSnapperService {
 
     /// Restores the window's pre-snap frame if saved; otherwise centers it cleanly on screen.
     func restoreOrCenter(targetApplication: NSRunningApplication? = nil) -> WindowSnapResult {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let resolvedApp = resolveTargetApp(targetApplication)
+        if resolvedApp?.processIdentifier == ownPID {
+            return restoreOrCenterOwnWindow()
+        }
+
         guard AXIsProcessTrusted() else {
             return .permissionRequired
         }
 
-        guard let app = resolveTargetApp(targetApplication) else {
+        guard let app = resolvedApp else {
             return .noActiveWindow
         }
 
@@ -145,6 +157,17 @@ final class WindowSnapperService {
     /// Snaps a specific WindowSummary (chosen in Snap Assist) into the given half on a specific screen visibleFrame.
     @discardableResult
     func snapWindow(_ window: WindowSummary, to action: WindowSnapAction, in visibleFrame: CGRect) -> Bool {
+        if window.processIdentifier == ProcessInfo.processInfo.processIdentifier,
+           let ownWindow = activeOwnStandardWindow(matchingWindowNumber: window.windowID) {
+            let frameKey = savedFrameKey(pid: window.processIdentifier, windowID: CGWindowID(ownWindow.windowNumber))
+            if previousAXFrames[frameKey] == nil {
+                rememberFrame(ownWindow.frame, forKey: frameKey)
+            }
+            let targetRect = action.targetAppKitFrame(in: visibleFrame, currentWindowSize: ownWindow.frame.size)
+            ownWindow.setFrame(targetRect, display: true, animate: false)
+            return true
+        }
+
         guard AXIsProcessTrusted(),
               let primaryScreen = NSScreen.screens.first,
               let windowElement = WindowDiscoveryEngine.resolveElement(for: window) else {
@@ -168,14 +191,57 @@ final class WindowSnapperService {
     }
 
     private func resolveTargetApp(_ targetApplication: NSRunningApplication?) -> NSRunningApplication? {
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        if let targetApplication, targetApplication.processIdentifier != ownPID, !targetApplication.isTerminated {
+        if let targetApplication, !targetApplication.isTerminated {
             return targetApplication
         }
-        if let frontmost = NSWorkspace.shared.frontmostApplication, frontmost.processIdentifier != ownPID {
-            return frontmost
+        return NSWorkspace.shared.frontmostApplication
+    }
+
+    private func activeOwnStandardWindow(matchingWindowNumber windowID: CGWindowID? = nil) -> NSWindow? {
+        if let windowID,
+           let matched = NSApp.windows.first(where: { $0.windowNumber == Int(windowID) && $0.level == .normal && $0.styleMask.contains(.titled) }) {
+            return matched
         }
-        return nil
+        if let mainWindow = NSApp.mainWindow, mainWindow.isVisible, mainWindow.level == .normal, mainWindow.styleMask.contains(.titled) {
+            return mainWindow
+        }
+        return NSApp.windows.first { $0.isVisible && $0.level == .normal && $0.styleMask.contains(.titled) }
+    }
+
+    private func snapOwnWindow(_ action: WindowSnapAction) -> WindowSnapResult {
+        guard let window = activeOwnStandardWindow(),
+              let screen = window.screen ?? NSScreen.main ?? NSScreen.screens.first else {
+            return .noActiveWindow
+        }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let windowID = CGWindowID(window.windowNumber)
+        let frameKey = savedFrameKey(pid: ownPID, windowID: windowID)
+        if previousAXFrames[frameKey] == nil {
+            rememberFrame(window.frame, forKey: frameKey)
+        }
+        let targetRect = action.targetAppKitFrame(in: screen.visibleFrame, currentWindowSize: window.frame.size)
+        window.setFrame(targetRect, display: true, animate: false)
+        return .snapped(SnappedWindowContext(
+            appName: "macMender",
+            processIdentifier: ownPID,
+            windowID: windowID,
+            action: action,
+            screenVisibleFrame: screen.visibleFrame
+        ))
+    }
+
+    private func restoreOrCenterOwnWindow() -> WindowSnapResult {
+        guard let window = activeOwnStandardWindow() else {
+            return .noActiveWindow
+        }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let frameKey = savedFrameKey(pid: ownPID, windowID: CGWindowID(window.windowNumber))
+        if let savedAppKitRect = previousAXFrames.removeValue(forKey: frameKey) {
+            previousFrameOrder.removeAll { $0 == frameKey }
+            window.setFrame(savedAppKitRect, display: true, animate: false)
+            return .restored(appName: "macMender")
+        }
+        return snapOwnWindow(.center)
     }
 
     private func savedFrameKey(pid: pid_t, windowID: CGWindowID?) -> String {

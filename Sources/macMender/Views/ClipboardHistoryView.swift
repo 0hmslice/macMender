@@ -199,7 +199,7 @@ struct ClipboardHistoryView: View {
 
     private var footer: some View {
         HStack {
-            Text(service.shortcutPreset.displaySymbol)
+            Text(service.shortcut.displaySymbol)
                 .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(.secondary)
             Spacer()

@@ -78,9 +78,11 @@ final class ClipboardHistoryService: ObservableObject {
             }
         }
     }
-    @Published var shortcutPreset: ClipboardShortcutPreset {
+    @Published var shortcut: CustomHotkey {
         didSet {
-            UserDefaults.standard.set(shortcutPreset.rawValue, forKey: Self.shortcutKey)
+            if let data = try? JSONEncoder().encode(shortcut) {
+                UserDefaults.standard.set(data, forKey: Self.customShortcutKey)
+            }
             if isEnabled {
                 registerHotkey()
             }
@@ -110,7 +112,8 @@ final class ClipboardHistoryService: ObservableObject {
     private static let maxUnpinnedEntries = 40
     private static let maxCharactersPerEntry = 8_192
     private static let enabledKey = "macMender.clipboard.enabled"
-    private static let shortcutKey = "macMender.clipboard.shortcutPreset"
+    private static let customShortcutKey = "macMender.clipboard.customShortcut"
+    private static let legacyShortcutKey = "macMender.clipboard.shortcutPreset"
     private static let entriesKey = "macMender.clipboard.entries"
 
     private static let concealedTypes: Set<NSPasteboard.PasteboardType> = [
@@ -134,8 +137,15 @@ final class ClipboardHistoryService: ObservableObject {
         } else {
             self.isEnabled = true
         }
-        self.shortcutPreset = defaults.string(forKey: Self.shortcutKey)
-            .flatMap(ClipboardShortcutPreset.init(rawValue:)) ?? .controlShiftV
+        if let data = defaults.data(forKey: Self.customShortcutKey),
+           let saved = try? JSONDecoder().decode(CustomHotkey.self, from: data) {
+            self.shortcut = saved
+        } else if let legacy = defaults.string(forKey: Self.legacyShortcutKey)
+            .flatMap(ClipboardShortcutPreset.init(rawValue:)) {
+            self.shortcut = CustomHotkey(keyCode: legacy.keyCode, carbonModifiers: legacy.carbonModifiers)
+        } else {
+            self.shortcut = .defaultClipboard
+        }
 
         loadPersistedEntries()
     }
@@ -262,8 +272,8 @@ final class ClipboardHistoryService: ObservableObject {
     private func registerHotkey() {
         isHotkeyRegistered = hotkey.register(
             id: Self.hotkeyID,
-            keyCode: shortcutPreset.keyCode,
-            modifiers: shortcutPreset.carbonModifiers
+            keyCode: shortcut.keyCode,
+            modifiers: shortcut.carbonModifiers
         ) { [weak self] in
             self?.toggle()
         }

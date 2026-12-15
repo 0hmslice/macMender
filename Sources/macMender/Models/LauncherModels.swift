@@ -1,6 +1,130 @@
+import AppKit
 import Carbon
 import CoreGraphics
 import Foundation
+
+/// A user-customizable global Carbon hotkey (virtual keyCode + Carbon modifier bitmask).
+struct CustomHotkey: Codable, Equatable, Hashable, Sendable {
+    var keyCode: UInt32
+    var carbonModifiers: UInt32
+
+    static let defaultLauncher = CustomHotkey(keyCode: UInt32(kVK_Space), carbonModifiers: UInt32(controlKey | shiftKey))
+    static let defaultClipboard = CustomHotkey(keyCode: UInt32(kVK_ANSI_V), carbonModifiers: UInt32(controlKey | shiftKey))
+    static let defaultSnapLeft = CustomHotkey(keyCode: UInt32(kVK_LeftArrow), carbonModifiers: UInt32(controlKey | optionKey))
+    static let defaultSnapRight = CustomHotkey(keyCode: UInt32(kVK_RightArrow), carbonModifiers: UInt32(controlKey | optionKey))
+    static let defaultSnapMaximize = CustomHotkey(keyCode: UInt32(kVK_UpArrow), carbonModifiers: UInt32(controlKey | optionKey))
+    static let defaultSnapRestore = CustomHotkey(keyCode: UInt32(kVK_DownArrow), carbonModifiers: UInt32(controlKey | optionKey))
+
+    var displaySymbol: String {
+        var parts = ""
+        if carbonModifiers & UInt32(controlKey) != 0 { parts += "⌃" }
+        if carbonModifiers & UInt32(optionKey) != 0 { parts += "⌥" }
+        if carbonModifiers & UInt32(shiftKey) != 0 { parts += "⇧" }
+        if carbonModifiers & UInt32(cmdKey) != 0 { parts += "⌘" }
+        let keyLabel = Self.keyName(for: keyCode)
+        return parts.isEmpty ? keyLabel : "\(parts) \(keyLabel)"
+    }
+
+    static func from(event: NSEvent) -> CustomHotkey? {
+        let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
+        // Require at least one primary modifier (Control, Option, or Command) so plain typing isn't hijacked.
+        guard !flags.intersection([.control, .option, .command]).isEmpty else {
+            return nil
+        }
+        let code = UInt32(event.keyCode)
+        // Ignore pure modifier keys.
+        let modifierOnlyCodes: Set<UInt32> = [
+            UInt32(kVK_Command), UInt32(kVK_RightCommand),
+            UInt32(kVK_Shift), UInt32(kVK_RightShift),
+            UInt32(kVK_Option), UInt32(kVK_RightOption),
+            UInt32(kVK_Control), UInt32(kVK_RightControl),
+            UInt32(kVK_CapsLock), UInt32(kVK_Function)
+        ]
+        guard !modifierOnlyCodes.contains(code) else { return nil }
+
+        var carbonMods: UInt32 = 0
+        if flags.contains(.control) { carbonMods |= UInt32(controlKey) }
+        if flags.contains(.option) { carbonMods |= UInt32(optionKey) }
+        if flags.contains(.shift) { carbonMods |= UInt32(shiftKey) }
+        if flags.contains(.command) { carbonMods |= UInt32(cmdKey) }
+        return CustomHotkey(keyCode: code, carbonModifiers: carbonMods)
+    }
+
+    private static func keyName(for keyCode: UInt32) -> String {
+        switch Int(keyCode) {
+        case kVK_Space: "Space"
+        case kVK_Return: "↵"
+        case kVK_Tab: "⇥"
+        case kVK_Delete: "⌫"
+        case kVK_ForwardDelete: "⌦"
+        case kVK_Escape: "Esc"
+        case kVK_LeftArrow: "←"
+        case kVK_RightArrow: "→"
+        case kVK_UpArrow: "↑"
+        case kVK_DownArrow: "↓"
+        case kVK_ANSI_A: "A"
+        case kVK_ANSI_B: "B"
+        case kVK_ANSI_C: "C"
+        case kVK_ANSI_D: "D"
+        case kVK_ANSI_E: "E"
+        case kVK_ANSI_F: "F"
+        case kVK_ANSI_G: "G"
+        case kVK_ANSI_H: "H"
+        case kVK_ANSI_I: "I"
+        case kVK_ANSI_J: "J"
+        case kVK_ANSI_K: "K"
+        case kVK_ANSI_L: "L"
+        case kVK_ANSI_M: "M"
+        case kVK_ANSI_N: "N"
+        case kVK_ANSI_O: "O"
+        case kVK_ANSI_P: "P"
+        case kVK_ANSI_Q: "Q"
+        case kVK_ANSI_R: "R"
+        case kVK_ANSI_S: "S"
+        case kVK_ANSI_T: "T"
+        case kVK_ANSI_U: "U"
+        case kVK_ANSI_V: "V"
+        case kVK_ANSI_W: "W"
+        case kVK_ANSI_X: "X"
+        case kVK_ANSI_Y: "Y"
+        case kVK_ANSI_Z: "Z"
+        case kVK_ANSI_0: "0"
+        case kVK_ANSI_1: "1"
+        case kVK_ANSI_2: "2"
+        case kVK_ANSI_3: "3"
+        case kVK_ANSI_4: "4"
+        case kVK_ANSI_5: "5"
+        case kVK_ANSI_6: "6"
+        case kVK_ANSI_7: "7"
+        case kVK_ANSI_8: "8"
+        case kVK_ANSI_9: "9"
+        case kVK_ANSI_Minus: "-"
+        case kVK_ANSI_Equal: "="
+        case kVK_ANSI_LeftBracket: "["
+        case kVK_ANSI_RightBracket: "]"
+        case kVK_ANSI_Backslash: "\\"
+        case kVK_ANSI_Semicolon: ";"
+        case kVK_ANSI_Quote: "'"
+        case kVK_ANSI_Comma: ","
+        case kVK_ANSI_Period: "."
+        case kVK_ANSI_Slash: "/"
+        case kVK_ANSI_Grave: "`"
+        case kVK_F1: "F1"
+        case kVK_F2: "F2"
+        case kVK_F3: "F3"
+        case kVK_F4: "F4"
+        case kVK_F5: "F5"
+        case kVK_F6: "F6"
+        case kVK_F7: "F7"
+        case kVK_F8: "F8"
+        case kVK_F9: "F9"
+        case kVK_F10: "F10"
+        case kVK_F11: "F11"
+        case kVK_F12: "F12"
+        default: "Key \(keyCode)"
+        }
+    }
+}
 
 enum LauncherShortcutPreset: String, CaseIterable, Identifiable, Sendable {
     case controlShiftSpace
@@ -43,6 +167,10 @@ enum LauncherShortcutPreset: String, CaseIterable, Identifiable, Sendable {
         case .commandSpace: UInt32(cmdKey)
         case .optionSpace: UInt32(optionKey)
         }
+    }
+
+    var customHotkey: CustomHotkey {
+        CustomHotkey(keyCode: keyCode, carbonModifiers: carbonModifiers)
     }
 }
 

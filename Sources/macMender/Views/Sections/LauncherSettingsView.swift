@@ -1,3 +1,5 @@
+import AppKit
+import Carbon
 import SwiftUI
 
 struct LauncherSettingsView: View {
@@ -34,30 +36,114 @@ struct LauncherSettingsView: View {
                     )
                 )
 
-                Picker("Shortcut", selection: Binding(
-                    get: { launcher.shortcutPreset },
-                    set: { launcher.shortcutPreset = $0 }
-                )) {
-                    ForEach(LauncherShortcutPreset.allCases) { preset in
-                        Text(preset.title).tag(preset)
-                    }
+                SettingsRow(
+                    title: "Launcher Shortcut",
+                    detail: "Click to record any modifier + key combination."
+                ) {
+                    ShortcutRecorderButton(
+                        shortcut: Binding(
+                            get: { launcher.launcherShortcut },
+                            set: { launcher.launcherShortcut = $0 }
+                        ),
+                        defaultShortcut: .defaultLauncher,
+                        isDisabled: !launcher.isEnabled
+                    )
                 }
-                .disabled(!launcher.isEnabled)
             } header: {
                 Text("Launcher Activation")
             } footer: {
-                SettingsFooter("If you choose Command + Space, disable or remap Spotlight's shortcut in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.")
+                SettingsFooter("Click any shortcut box and press a modifier + key combination. Press Escape to cancel.")
+            }
+
+            Section {
+                SettingsRow(
+                    title: "Step 1: Free up ⌘ Space in macOS",
+                    detail: "Open Keyboard Settings → Keyboard Shortcuts → Spotlight, then uncheck \"Show Spotlight search\" (or remap it).",
+                    systemImage: "keyboard",
+                    tint: .blue
+                ) {
+                    Button("Open Keyboard Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
+
+                SettingsRow(
+                    title: "Step 2: Bind macMender to ⌘ Space",
+                    detail: spotlightSwitchDetail,
+                    systemImage: "command",
+                    tint: .mint
+                ) {
+                    if isUsingCommandSpace && launcher.isHotkeyRegistered {
+                        SettingsStatusBadge(title: "Active on ⌘ Space", tone: .active)
+                    } else {
+                        Button(isUsingCommandSpace ? "Retry ⌘ Space" : "Use ⌘ Space") {
+                            launcher.isEnabled = true
+                            launcher.launcherShortcut = Self.commandSpaceHotkey
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+            } header: {
+                Text("Replace Spotlight (⌘ Space)")
+            } footer: {
+                SettingsFooter("If another launcher (like Raycast or Alfred) currently owns ⌘ Space, change its shortcut first, then click Use ⌘ Space.")
             }
 
             Section {
                 SettingsToggle(
                     "Direct window snap hotkeys",
-                    detail: "⌃⌥ ← Left Half · ⌃⌥ → Right Half · ⌃⌥ ↑ Maximize · ⌃⌥ ↓ Restore or Center.",
+                    detail: "Snap the active window (including macMender's own window) instantly without opening the launcher.",
                     isOn: Binding(
                         get: { launcher.directSnapHotkeysEnabled },
                         set: { launcher.directSnapHotkeysEnabled = $0 }
                     )
                 )
+
+                SettingsRow(title: "Snap Left Half") {
+                    ShortcutRecorderButton(
+                        shortcut: Binding(
+                            get: { launcher.snapLeftShortcut },
+                            set: { launcher.snapLeftShortcut = $0 }
+                        ),
+                        defaultShortcut: .defaultSnapLeft,
+                        isDisabled: !launcher.directSnapHotkeysEnabled
+                    )
+                }
+
+                SettingsRow(title: "Snap Right Half") {
+                    ShortcutRecorderButton(
+                        shortcut: Binding(
+                            get: { launcher.snapRightShortcut },
+                            set: { launcher.snapRightShortcut = $0 }
+                        ),
+                        defaultShortcut: .defaultSnapRight,
+                        isDisabled: !launcher.directSnapHotkeysEnabled
+                    )
+                }
+
+                SettingsRow(title: "Maximize Window") {
+                    ShortcutRecorderButton(
+                        shortcut: Binding(
+                            get: { launcher.snapMaximizeShortcut },
+                            set: { launcher.snapMaximizeShortcut = $0 }
+                        ),
+                        defaultShortcut: .defaultSnapMaximize,
+                        isDisabled: !launcher.directSnapHotkeysEnabled
+                    )
+                }
+
+                SettingsRow(title: "Restore or Center Window") {
+                    ShortcutRecorderButton(
+                        shortcut: Binding(
+                            get: { launcher.snapRestoreShortcut },
+                            set: { launcher.snapRestoreShortcut = $0 }
+                        ),
+                        defaultShortcut: .defaultSnapRestore,
+                        isDisabled: !launcher.directSnapHotkeysEnabled
+                    )
+                }
 
                 SettingsToggle(
                     "Windows-style Snap Assist",
@@ -76,7 +162,7 @@ struct LauncherSettingsView: View {
             Section {
                 PermissionSettingsRow(
                     title: "Accessibility",
-                    detail: "Required to resize and position the frontmost app's window without stealing focus.",
+                    detail: "Required to resize and position other apps' windows without stealing focus.",
                     systemImage: "hand.raised.fill",
                     tint: .green,
                     state: appModel.permissions.accessibility,
@@ -122,11 +208,27 @@ struct LauncherSettingsView: View {
         }
     }
 
+    private static let commandSpaceHotkey = CustomHotkey(keyCode: UInt32(kVK_Space), carbonModifiers: UInt32(cmdKey))
+
+    private var isUsingCommandSpace: Bool {
+        launcher.launcherShortcut == Self.commandSpaceHotkey
+    }
+
+    private var spotlightSwitchDetail: String {
+        if isUsingCommandSpace && launcher.isHotkeyRegistered {
+            return "macMender is active on ⌘ Space."
+        }
+        if isUsingCommandSpace && !launcher.isHotkeyRegistered {
+            return "⌘ Space is still reserved by Spotlight or another app. Free it in Keyboard Settings, then click Retry."
+        }
+        return "Switch macMender's launcher shortcut to ⌘ Space once Spotlight is disabled."
+    }
+
     private var statusTitle: String {
         if isPaused { return "Launcher is paused" }
         if !launcher.isEnabled { return "Launcher shortcut is off" }
-        if launcher.isHotkeyRegistered { return "Listening for \(launcher.shortcutPreset.displaySymbol)" }
-        return "Shortcut unavailable (\(launcher.shortcutPreset.displaySymbol))"
+        if launcher.isHotkeyRegistered { return "Listening for \(launcher.launcherShortcut.displaySymbol)" }
+        return "Shortcut unavailable (\(launcher.launcherShortcut.displaySymbol))"
     }
 
     private var badgeTitle: String {

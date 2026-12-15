@@ -16,9 +16,33 @@ final class LauncherService: ObservableObject {
             syncHotkeys()
         }
     }
-    @Published var shortcutPreset: LauncherShortcutPreset {
+    @Published var launcherShortcut: CustomHotkey {
         didSet {
-            UserDefaults.standard.set(shortcutPreset.rawValue, forKey: Self.shortcutDefaultsKey)
+            Self.saveHotkey(launcherShortcut, forKey: Self.launcherShortcutKey)
+            syncHotkeys()
+        }
+    }
+    @Published var snapLeftShortcut: CustomHotkey {
+        didSet {
+            Self.saveHotkey(snapLeftShortcut, forKey: Self.snapLeftShortcutKey)
+            syncHotkeys()
+        }
+    }
+    @Published var snapRightShortcut: CustomHotkey {
+        didSet {
+            Self.saveHotkey(snapRightShortcut, forKey: Self.snapRightShortcutKey)
+            syncHotkeys()
+        }
+    }
+    @Published var snapMaximizeShortcut: CustomHotkey {
+        didSet {
+            Self.saveHotkey(snapMaximizeShortcut, forKey: Self.snapMaximizeShortcutKey)
+            syncHotkeys()
+        }
+    }
+    @Published var snapRestoreShortcut: CustomHotkey {
+        didSet {
+            Self.saveHotkey(snapRestoreShortcut, forKey: Self.snapRestoreShortcutKey)
             syncHotkeys()
         }
     }
@@ -68,7 +92,12 @@ final class LauncherService: ObservableObject {
     private static let panelWidth: CGFloat = 640
     private static let panelHeight: CGFloat = 468
     private static let enabledDefaultsKey = "macMender.launcher.enabled"
-    private static let shortcutDefaultsKey = "macMender.launcher.shortcutPreset"
+    private static let launcherShortcutKey = "macMender.launcher.customShortcut"
+    private static let legacyShortcutDefaultsKey = "macMender.launcher.shortcutPreset"
+    private static let snapLeftShortcutKey = "macMender.snap.leftShortcut"
+    private static let snapRightShortcutKey = "macMender.snap.rightShortcut"
+    private static let snapMaximizeShortcutKey = "macMender.snap.maximizeShortcut"
+    private static let snapRestoreShortcutKey = "macMender.snap.restoreShortcut"
     private static let directSnapDefaultsKey = "macMender.launcher.directSnapHotkeysEnabled"
     private static let snapAssistDefaultsKey = "macMender.launcher.snapAssistEnabled"
     private static let usageDefaultsKey = "macMender.launcher.usageCounts"
@@ -96,8 +125,13 @@ final class LauncherService: ObservableObject {
         if defaults.object(forKey: Self.snapAssistDefaultsKey) != nil {
             self.snapAssistEnabled = defaults.bool(forKey: Self.snapAssistDefaultsKey)
         }
-        self.shortcutPreset = defaults.string(forKey: Self.shortcutDefaultsKey)
-            .flatMap(LauncherShortcutPreset.init(rawValue:)) ?? .controlShiftSpace
+        let legacyLauncher = defaults.string(forKey: Self.legacyShortcutDefaultsKey)
+            .flatMap(LauncherShortcutPreset.init(rawValue:))?.customHotkey
+        self.launcherShortcut = Self.loadHotkey(forKey: Self.launcherShortcutKey) ?? legacyLauncher ?? .defaultLauncher
+        self.snapLeftShortcut = Self.loadHotkey(forKey: Self.snapLeftShortcutKey) ?? .defaultSnapLeft
+        self.snapRightShortcut = Self.loadHotkey(forKey: Self.snapRightShortcutKey) ?? .defaultSnapRight
+        self.snapMaximizeShortcut = Self.loadHotkey(forKey: Self.snapMaximizeShortcutKey) ?? .defaultSnapMaximize
+        self.snapRestoreShortcut = Self.loadHotkey(forKey: Self.snapRestoreShortcutKey) ?? .defaultSnapRestore
         self.usageCounts = defaults.dictionary(forKey: Self.usageDefaultsKey) as? [String: Int] ?? [:]
 
         appCatalog.$apps
@@ -141,8 +175,7 @@ final class LauncherService: ObservableObject {
 
     func show() {
         snapAssist.dismiss()
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        if let frontmost = NSWorkspace.shared.frontmostApplication, frontmost.processIdentifier != ownPID {
+        if let frontmost = NSWorkspace.shared.frontmostApplication {
             targetApplication = frontmost
         }
 
@@ -262,8 +295,8 @@ final class LauncherService: ObservableObject {
         if isEnabled {
             isHotkeyRegistered = hotkey.register(
                 id: Self.launcherHotkeyID,
-                keyCode: shortcutPreset.keyCode,
-                modifiers: shortcutPreset.carbonModifiers
+                keyCode: launcherShortcut.keyCode,
+                modifiers: launcherShortcut.carbonModifiers
             ) { [weak self] in
                 self?.toggle()
             }
@@ -273,17 +306,16 @@ final class LauncherService: ObservableObject {
         }
 
         if directSnapHotkeysEnabled {
-            let mods = UInt32(controlKey | optionKey)
-            let leftOK = hotkey.register(id: Self.snapLeftHotkeyID, keyCode: UInt32(kVK_LeftArrow), modifiers: mods) { [weak self] in
+            let leftOK = hotkey.register(id: Self.snapLeftHotkeyID, keyCode: snapLeftShortcut.keyCode, modifiers: snapLeftShortcut.carbonModifiers) { [weak self] in
                 self?.triggerDirectSnap(.leftHalf)
             }
-            let rightOK = hotkey.register(id: Self.snapRightHotkeyID, keyCode: UInt32(kVK_RightArrow), modifiers: mods) { [weak self] in
+            let rightOK = hotkey.register(id: Self.snapRightHotkeyID, keyCode: snapRightShortcut.keyCode, modifiers: snapRightShortcut.carbonModifiers) { [weak self] in
                 self?.triggerDirectSnap(.rightHalf)
             }
-            let upOK = hotkey.register(id: Self.snapUpHotkeyID, keyCode: UInt32(kVK_UpArrow), modifiers: mods) { [weak self] in
+            let upOK = hotkey.register(id: Self.snapUpHotkeyID, keyCode: snapMaximizeShortcut.keyCode, modifiers: snapMaximizeShortcut.carbonModifiers) { [weak self] in
                 self?.triggerDirectSnap(.maximize)
             }
-            let downOK = hotkey.register(id: Self.snapDownHotkeyID, keyCode: UInt32(kVK_DownArrow), modifiers: mods) { [weak self] in
+            let downOK = hotkey.register(id: Self.snapDownHotkeyID, keyCode: snapRestoreShortcut.keyCode, modifiers: snapRestoreShortcut.carbonModifiers) { [weak self] in
                 self?.triggerDirectRestoreOrCenter()
             }
             areSnapHotkeysRegistered = leftOK && rightOK && upOK && downOK
@@ -304,6 +336,17 @@ final class LauncherService: ObservableObject {
         hotkey.unregister(id: Self.launcherHotkeyID)
         isHotkeyRegistered = false
         unregisterSnapHotkeys()
+    }
+
+    private static func saveHotkey(_ hotkey: CustomHotkey, forKey key: String) {
+        if let data = try? JSONEncoder().encode(hotkey) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    private static func loadHotkey(forKey key: String) -> CustomHotkey? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(CustomHotkey.self, from: data)
     }
 
     private func recordUsage(for item: LauncherItem) {

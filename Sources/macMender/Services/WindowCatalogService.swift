@@ -42,29 +42,38 @@ final class WindowCatalogService: WindowCatalogProviding {
 
         let currentPID = ProcessInfo.processInfo.processIdentifier
         let apps = NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && $0.processIdentifier != currentPID }
+            .filter { $0.activationPolicy == .regular || $0.processIdentifier == currentPID }
             .map(WindowAppTarget.init)
         let result = WindowDiscoveryEngine.discover(
             apps: apps,
             scope: WindowDiscoveryScope(includeOtherSpaces: false, screenFrames: NSScreen.screens.map(\.frame))
         )
-        lastDiscoveryReport = result.report
-        cachedDiscovery = CachedWindowDiscovery(createdAt: now, result: result)
-        logger.debug("Window discovery \(result.report.summary, privacy: .public)")
-        return result.windows
+        let filteredWindows = result.windows.filter { Self.isEligibleWindow($0, ownPID: currentPID) }
+        let filteredResult = WindowDiscoveryResult(windows: filteredWindows, report: result.report)
+        lastDiscoveryReport = filteredResult.report
+        cachedDiscovery = CachedWindowDiscovery(createdAt: now, result: filteredResult)
+        logger.debug("Window discovery \(filteredResult.report.summary, privacy: .public)")
+        return filteredWindows
     }
 
     func otherSpaceWindows() async -> [WindowSummary] {
         guard PrivateWindowAPI.canEnumerateAllSpaces else { return [] }
         let currentPID = ProcessInfo.processInfo.processIdentifier
         let apps = NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && $0.processIdentifier != currentPID }
+            .filter { $0.activationPolicy == .regular || $0.processIdentifier == currentPID }
             .map(WindowAppTarget.init)
         let scope = WindowDiscoveryScope(includeOtherSpaces: true, screenFrames: NSScreen.screens.map(\.frame))
         let result = await Task.detached(priority: .userInitiated) {
             WindowDiscoveryEngine.discover(apps: apps, scope: scope)
         }.value
-        return result.windows.filter(\.isOnOtherSpace)
+        return result.windows.filter { $0.isOnOtherSpace && Self.isEligibleWindow($0, ownPID: currentPID) }
+    }
+
+    /// Includes macMender's own regular windows (like Settings) while excluding its floating panels.
+    private static func isEligibleWindow(_ window: WindowSummary, ownPID: pid_t) -> Bool {
+        guard window.processIdentifier == ownPID else { return true }
+        let title = (window.rawTitle ?? window.title).trimmingCharacters(in: .whitespacesAndNewlines)
+        return !title.isEmpty && window.frame.width >= 240 && window.frame.height >= 160
     }
 
     @discardableResult

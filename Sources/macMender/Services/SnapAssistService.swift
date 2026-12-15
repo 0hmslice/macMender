@@ -46,9 +46,8 @@ final class SnapAssistService: ObservableObject {
             return
         }
 
-        let ownPID = ProcessInfo.processInfo.processIdentifier
         let discovered = catalog.visibleWindows().filter { window in
-            guard window.processIdentifier != ownPID, !window.isMinimized, !window.isAppHidden else {
+            guard !window.isMinimized, !window.isAppHidden else {
                 return false
             }
             if let snappedWindowID = context.windowID, let candidateID = window.windowID {

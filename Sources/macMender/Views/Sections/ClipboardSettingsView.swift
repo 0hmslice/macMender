@@ -34,15 +34,19 @@ struct ClipboardSettingsView: View {
                     )
                 )
 
-                Picker("Shortcut", selection: Binding(
-                    get: { clipboard.shortcutPreset },
-                    set: { clipboard.shortcutPreset = $0 }
-                )) {
-                    ForEach(ClipboardShortcutPreset.allCases) { preset in
-                        Text(preset.title).tag(preset)
-                    }
+                SettingsRow(
+                    title: "Clipboard Shortcut",
+                    detail: "Click to record any modifier + key combination."
+                ) {
+                    ShortcutRecorderButton(
+                        shortcut: Binding(
+                            get: { clipboard.shortcut },
+                            set: { clipboard.shortcut = $0 }
+                        ),
+                        defaultShortcut: .defaultClipboard,
+                        isDisabled: !clipboard.isEnabled
+                    )
                 }
-                .disabled(!clipboard.isEnabled)
             } header: {
                 Text("Activation")
             } footer: {
@@ -115,8 +119,8 @@ struct ClipboardSettingsView: View {
     private var statusTitle: String {
         if isPaused { return "Clipboard history is paused" }
         if !clipboard.isEnabled { return "Clipboard history is off" }
-        if clipboard.isHotkeyRegistered { return "Listening for \(clipboard.shortcutPreset.displaySymbol)" }
-        return "Shortcut unavailable (\(clipboard.shortcutPreset.displaySymbol))"
+        if clipboard.isHotkeyRegistered { return "Listening for \(clipboard.shortcut.displaySymbol)" }
+        return "Shortcut unavailable (\(clipboard.shortcut.displaySymbol))"
     }
 
     private var badgeTitle: String {
