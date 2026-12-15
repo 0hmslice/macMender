@@ -529,6 +529,20 @@ final class AppModel: ObservableObject {
         dockPreview.dockItemLocator = { [weak self] bundleIdentifier in
             self?.dockHover.target(forBundleIdentifier: bundleIdentifier)
         }
+        launcher.onOpenClipboard = { [weak self] in
+            self?.clipboard.show()
+        }
+        launcher.onOpenSettings = { [weak self] in
+            self?.requestMainWindow(section: .launcher)
+            _ = self?.focusPreferencesWindow()
+        }
+        launcher.onPasteClipboardContent = { [weak self] content in
+            self?.clipboard.pasteText(content)
+        }
+        launcher.clipboardContextProvider = { [weak self] in
+            guard let self else { return ("", []) }
+            return (self.clipboard.shortcut.displaySymbol, self.clipboard.entries)
+        }
     }
 
     private func observeLifecycle() {

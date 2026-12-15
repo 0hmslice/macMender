@@ -32,7 +32,6 @@ struct CustomHotkey: Codable, Equatable, Hashable, Sendable {
             return nil
         }
         let code = UInt32(event.keyCode)
-        // Ignore pure modifier keys.
         let modifierOnlyCodes: Set<UInt32> = [
             UInt32(kVK_Command), UInt32(kVK_RightCommand),
             UInt32(kVK_Shift), UInt32(kVK_RightShift),
@@ -171,6 +170,51 @@ enum LauncherShortcutPreset: String, CaseIterable, Identifiable, Sendable {
 
     var customHotkey: CustomHotkey {
         CustomHotkey(keyCode: keyCode, carbonModifiers: carbonModifiers)
+    }
+}
+
+enum LauncherQuickAction: String, CaseIterable, Identifiable, Sendable {
+    case clipboardHistory
+    case macMenderSettings
+    case lockScreen
+    case sleepMac
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .clipboardHistory: "Clipboard History"
+        case .macMenderSettings: "macMender Settings"
+        case .lockScreen: "Lock Screen"
+        case .sleepMac: "Sleep Mac"
+        }
+    }
+
+    var defaultSubtitle: String {
+        switch self {
+        case .clipboardHistory: "Browse and paste your recent copies"
+        case .macMenderSettings: "Configure shortcuts, snapping, and tools"
+        case .lockScreen: "Lock your Mac immediately"
+        case .sleepMac: "Put your Mac to sleep"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .clipboardHistory: "doc.on.clipboard.fill"
+        case .macMenderSettings: "slider.horizontal.3"
+        case .lockScreen: "lock.fill"
+        case .sleepMac: "moon.fill"
+        }
+    }
+
+    var keywords: [String] {
+        switch self {
+        case .clipboardHistory: ["clipboard", "clip", "paste", "history", "copy", "copied", "cb"]
+        case .macMenderSettings: ["macmender", "settings", "preferences", "config", "shortcuts"]
+        case .lockScreen: ["lock", "screen", "security", "sleep"]
+        case .sleepMac: ["sleep", "suspend", "nap"]
+        }
     }
 }
 
@@ -313,22 +357,34 @@ struct InstalledApp: Identifiable, Hashable, Sendable {
 
 enum LauncherItem: Identifiable, Equatable, Sendable {
     case calculation(expression: String, result: String)
-    case snap(WindowSnapAction)
+    case openURL(display: String, url: URL)
+    case quickAction(LauncherQuickAction, subtitle: String? = nil, badge: String? = nil)
+    case clipboardSnippet(id: UUID, preview: String, content: String, sourceApp: String?)
     case app(InstalledApp)
+    case snap(WindowSnapAction)
+    case webSearch(query: String)
 
     var id: String {
         switch self {
         case .calculation(let expr, _): "calc:\(expr)"
-        case .snap(let action): "snap:\(action.rawValue)"
+        case .openURL(_, let url): "url:\(url.absoluteString)"
+        case .quickAction(let action, _, _): "quick:\(action.rawValue)"
+        case .clipboardSnippet(let id, _, _, _): "clip:\(id.uuidString)"
         case .app(let app): "app:\(app.id)"
+        case .snap(let action): "snap:\(action.rawValue)"
+        case .webSearch(let query): "web:\(query)"
         }
     }
 
     var title: String {
         switch self {
         case .calculation(_, let result): "= \(result)"
-        case .snap(let action): action.title
+        case .openURL(let display, _): "Open \(display)"
+        case .quickAction(let action, _, _): action.title
+        case .clipboardSnippet(_, let preview, _, _): preview
         case .app(let app): app.name
+        case .snap(let action): action.title
+        case .webSearch(let query): "Search Web for \"\(query)\""
         }
     }
 
@@ -336,19 +392,30 @@ enum LauncherItem: Identifiable, Equatable, Sendable {
         switch self {
         case .calculation(let expr, _):
             return "\(expr) — press Return to copy result"
+        case .openURL(_, let url):
+            return url.absoluteString
+        case .quickAction(let action, let customSubtitle, _):
+            return customSubtitle ?? action.defaultSubtitle
+        case .clipboardSnippet(_, _, _, let sourceApp):
+            return sourceApp.map { "Paste from \($0)" } ?? "Paste from Clipboard History"
+        case .app(let app):
+            return app.isRunning ? "Running" : "Application"
         case .snap(let action):
             return action.subtitle
-        case .app(let app):
-            let folder = app.url.deletingLastPathComponent().path
-            return app.isRunning ? "Running · \(folder)" : folder
+        case .webSearch:
+            return "Open in default browser"
         }
     }
 
     var categoryLabel: String {
         switch self {
         case .calculation: "Math"
-        case .snap: "Window"
+        case .openURL: "Link"
+        case .quickAction(_, _, let badge): badge ?? "Tool"
+        case .clipboardSnippet: "Clipboard"
         case .app(let app): app.isRunning ? "Running" : "App"
+        case .snap: "Window"
+        case .webSearch: "Web"
         }
     }
 }
@@ -359,20 +426,37 @@ enum LauncherSearchEngine {
         apps: [InstalledApp],
         actions: [WindowSnapAction] = WindowSnapAction.allCases,
         usageCounts: [String: Int] = [:],
-        limit: Int = 24
+        recentAppPaths: [String] = [],
+        clipboardShortcut: String? = nil,
+        clipboardEntries: [ClipboardEntry] = [],
+        limit: Int = 14
     ) -> [LauncherItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !trimmed.isEmpty else {
-            return defaultItems(apps: apps, actions: actions, usageCounts: usageCounts, limit: limit)
+            return defaultItems(
+                apps: apps,
+                usageCounts: usageCounts,
+                recentAppPaths: recentAppPaths,
+                clipboardShortcut: clipboardShortcut,
+                clipboardEntries: clipboardEntries
+            )
         }
 
         let needle = trimmed.lowercased()
         let tokens = needle.split(whereSeparator: \.isWhitespace).map(String.init)
+        let recentRankMap = Dictionary(
+            recentAppPaths.enumerated().map { ($0.element, $0.offset) },
+            uniquingKeysWith: { first, _ in first }
+        )
         var scored: [(item: LauncherItem, score: Int)] = []
 
         if let calculated = evaluateMathIfApplicable(trimmed) {
-            scored.append((.calculation(expression: trimmed, result: calculated), 2_000))
+            scored.append((.calculation(expression: trimmed, result: calculated), 2_200))
+        }
+
+        if let directURL = parseDirectURLIfApplicable(trimmed) {
+            scored.append((.openURL(display: trimmed, url: directURL), 1_900))
         }
 
         for app in apps {
@@ -387,9 +471,28 @@ enum LauncherSearchEngine {
                 keywords: keywords
             ) {
                 let item = LauncherItem.app(app)
-                let runningBonus = app.isRunning ? 35 : 0
-                let frecencyBonus = min(120, (usageCounts[item.id] ?? 0) * 18)
-                scored.append((item, baseScore + runningBonus + frecencyBonus))
+                let runningBonus = app.isRunning ? 45 : 0
+                let recencyBonus = recentRankMap[app.id].map { max(0, 60 - $0 * 5) } ?? 0
+                let frecencyBonus = min(140, (usageCounts[item.id] ?? 0) * 20)
+                scored.append((item, baseScore + runningBonus + recencyBonus + frecencyBonus))
+            }
+        }
+
+        let latestClip = clipboardEntries.first?.previewText.replacingOccurrences(of: "\n", with: " ")
+        for quick in LauncherQuickAction.allCases {
+            if let baseScore = matchScore(
+                needle: needle,
+                tokens: tokens,
+                title: quick.title,
+                keywords: quick.keywords
+            ) {
+                let subtitle: String? = (quick == .clipboardHistory && latestClip != nil)
+                    ? "Latest: \(latestClip!)"
+                    : nil
+                let badge: String? = (quick == .clipboardHistory) ? clipboardShortcut : nil
+                let item = LauncherItem.quickAction(quick, subtitle: subtitle, badge: badge)
+                let frecencyBonus = min(100, (usageCounts[item.id] ?? 0) * 18)
+                scored.append((item, baseScore + frecencyBonus))
             }
         }
 
@@ -401,8 +504,29 @@ enum LauncherSearchEngine {
                 keywords: action.keywords
             ) {
                 let item = LauncherItem.snap(action)
-                let frecencyBonus = min(120, (usageCounts[item.id] ?? 0) * 18)
-                scored.append((item, baseScore + frecencyBonus))
+                let frecencyBonus = min(100, (usageCounts[item.id] ?? 0) * 16)
+                scored.append((item, baseScore - 20 + frecencyBonus))
+            }
+        }
+
+        if needle.count >= 2 {
+            var matchedClips = 0
+            for entry in clipboardEntries {
+                guard matchedClips < 3 else { break }
+                let preview = entry.previewText.replacingOccurrences(of: "\n", with: " ")
+                if preview.lowercased().contains(needle) {
+                    let clipped = preview.count > 72 ? String(preview.prefix(72)) + "…" : preview
+                    scored.append((
+                        .clipboardSnippet(
+                            id: entry.id,
+                            preview: clipped,
+                            content: entry.content,
+                            sourceApp: entry.sourceAppName
+                        ),
+                        490 - matchedClips * 15
+                    ))
+                    matchedClips += 1
+                }
             }
         }
 
@@ -413,32 +537,68 @@ enum LauncherSearchEngine {
             return lhs.item.title.localizedCaseInsensitiveCompare(rhs.item.title) == .orderedAscending
         }
 
-        return Array(scored.prefix(limit).map(\.item))
+        var results = Array(scored.prefix(limit).map(\.item))
+        if trimmed.count >= 2, !results.contains(where: { if case .calculation = $0 { return true }; return false }) {
+            if results.count < limit {
+                results.append(.webSearch(query: trimmed))
+            }
+        }
+        return results
     }
 
+    /// Clean, curated default view when the user opens Cmd+Space without typing yet:
+    /// shows only the apps the user actually uses (recent + running + frequent) and Clipboard History.
+    /// Window-snapping commands and system actions stay out of the way until searched.
     private static func defaultItems(
         apps: [InstalledApp],
-        actions: [WindowSnapAction],
         usageCounts: [String: Int],
-        limit: Int
+        recentAppPaths: [String],
+        clipboardShortcut: String?,
+        clipboardEntries: [ClipboardEntry]
     ) -> [LauncherItem] {
-        // Show quick window snaps + running/most-used apps so empty search is immediately useful.
-        let prioritizedApps = apps.sorted { lhs, rhs in
+        let recentRankMap = Dictionary(
+            recentAppPaths.enumerated().map { ($0.element, $0.offset) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        let ownBundleID = Bundle.main.bundleIdentifier
+        let candidateApps = apps.filter { $0.bundleIdentifier != ownBundleID }
+
+        let prioritizedApps = candidateApps.sorted { lhs, rhs in
             let lUsage = usageCounts["app:\(lhs.id)"] ?? 0
             let rUsage = usageCounts["app:\(rhs.id)"] ?? 0
-            if lUsage != rUsage { return lUsage > rUsage }
-            if lhs.isRunning != rhs.isRunning { return lhs.isRunning }
+            let lRecent = recentRankMap[lhs.id] ?? Int.max
+            let rRecent = recentRankMap[rhs.id] ?? Int.max
+
+            // Strong signal: recently used or frequently launched apps first.
+            let lScore = lUsage * 30 + (lRecent < 24 ? (24 - lRecent) * 12 : 0) + (lhs.isRunning ? 25 : 0)
+            let rScore = rUsage * 30 + (rRecent < 24 ? (24 - rRecent) * 12 : 0) + (rhs.isRunning ? 25 : 0)
+            if lScore != rScore { return lScore > rScore }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
 
-        let quickSnaps: [WindowSnapAction] = [.leftHalf, .rightHalf, .maximize, .center, .topHalf, .bottomHalf]
-        let remainingSnaps = actions.filter { !quickSnaps.contains($0) }
+        var items: [LauncherItem] = prioritizedApps.prefix(6).map(LauncherItem.app)
 
-        var combined: [LauncherItem] = []
-        combined.append(contentsOf: quickSnaps.filter { actions.contains($0) }.map(LauncherItem.snap))
-        combined.append(contentsOf: prioritizedApps.prefix(12).map(LauncherItem.app))
-        combined.append(contentsOf: remainingSnaps.map(LauncherItem.snap))
-        return Array(combined.prefix(limit))
+        let latestClip = clipboardEntries.first?.previewText
+            .replacingOccurrences(of: "\n", with: " ")
+        let clipSubtitle: String? = latestClip.map { clip in
+            let compact = clip.count > 56 ? String(clip.prefix(56)) + "…" : clip
+            return "Latest: \(compact)"
+        }
+        items.append(.quickAction(.clipboardHistory, subtitle: clipSubtitle, badge: clipboardShortcut))
+        return items
+    }
+
+    private static func parseDirectURLIfApplicable(_ input: String) -> URL? {
+        guard !input.contains(" "), input.contains(".") else { return nil }
+        if input.lowercased().hasPrefix("http://") || input.lowercased().hasPrefix("https://") {
+            guard let url = URL(string: input), url.host != nil else { return nil }
+            return url
+        }
+        // Match clean domain-like inputs such as "github.com" or "docs.swift.org/swift-book".
+        let pattern = #"^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(/[^\s]*)?$"#
+        guard input.range(of: pattern, options: .regularExpression) != nil else { return nil }
+        return URL(string: "https://\(input)")
     }
 
     private static func matchScore(
@@ -455,7 +615,6 @@ enum LauncherSearchEngine {
         if lowerTitle.hasPrefix(needle) { return 880 - min(40, lowerTitle.count - needle.count) }
         if words.contains(where: { $0.hasPrefix(needle) }) { return 760 }
 
-        // Acronym / initials match (e.g., "vsc" -> "Visual Studio Code", "ss" -> "System Settings")
         if needle.count >= 2, !needle.contains(" ") {
             let initials = String(words.compactMap(\.first))
             if initials == needle { return 720 }
@@ -495,10 +654,10 @@ enum LauncherSearchEngine {
             guard nIdx < nChars.count else { break }
             if hChars[hIdx] == nChars[nIdx] {
                 if hIdx == lastMatchIdx + 1 {
-                    score += 22 // consecutive character bonus
+                    score += 22
                 }
-                if hIdx == 0 || !hChars[hIdx - 1].isLetter && !hChars[hIdx - 1].isNumber {
-                    score += 28 // word boundary bonus
+                if hIdx == 0 || (!hChars[hIdx - 1].isLetter && !hChars[hIdx - 1].isNumber) {
+                    score += 28
                 }
                 lastMatchIdx = hIdx
                 nIdx += 1
@@ -517,7 +676,6 @@ enum LauncherSearchEngine {
             return nil
         }
 
-        // Reject malformed trailing operators before passing to NSExpression.
         let compact = input.replacingOccurrences(of: " ", with: "")
         guard let first = compact.first, let last = compact.last,
               !"*/)".contains(first), !"+-*/(".contains(last) else {
@@ -534,7 +692,6 @@ enum LauncherSearchEngine {
         }
         guard depth == 0 else { return nil }
 
-        // Promote integer literals to doubles so division like 15 / 2 evaluates to 7.5 instead of 7.
         let floatNormalized = compact.replacingOccurrences(
             of: #"(?<![\d.])(\d+)(?![\d.])"#,
             with: "$1.0",

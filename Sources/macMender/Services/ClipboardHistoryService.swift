@@ -95,6 +95,7 @@ final class ClipboardHistoryService: ObservableObject {
     }
     @Published private(set) var entries: [ClipboardEntry] = []
     @Published private(set) var selectedIndex: Int = 0
+    @Published private(set) var keyboardNavigationID: Int = 0
     @Published private(set) var isShowing: Bool = false
     @Published private(set) var isHotkeyRegistered: Bool = false
     @Published private(set) var focusRequestID: Int = 0
@@ -221,6 +222,7 @@ final class ClipboardHistoryService: ObservableObject {
         let count = filteredEntries.count
         guard count > 0 else { return }
         selectedIndex = (selectedIndex + delta + count) % count
+        keyboardNavigationID &+= 1
     }
 
     func select(index: Int) {
@@ -238,6 +240,17 @@ final class ClipboardHistoryService: ObservableObject {
         promoteToTop(entry)
         dismiss()
 
+        guard AXIsProcessTrusted() else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            Self.synthesizeCommandV()
+        }
+    }
+
+    func pasteText(_ text: String) {
+        writeToPasteboard(text)
+        if let existing = entries.first(where: { $0.content == text }) {
+            promoteToTop(existing)
+        }
         guard AXIsProcessTrusted() else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
             Self.synthesizeCommandV()

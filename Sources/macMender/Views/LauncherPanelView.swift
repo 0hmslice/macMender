@@ -4,17 +4,23 @@ import SwiftUI
 struct LauncherPanelView: View {
     @ObservedObject var service: LauncherService
 
+    @State private var hoveredID: String?
+
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityShowBorders) private var showBorders
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private var isEmptyQuery: Bool {
+        service.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             searchBar
             Divider().opacity(0.45)
 
-            if service.needsAccessibilityPermission {
+            if service.needsAccessibilityPermission, !isEmptyQuery {
                 accessibilityBanner
                 Divider().opacity(0.35)
             } else if let statusMessage = service.statusMessage {
@@ -26,7 +32,7 @@ struct LauncherPanelView: View {
             Divider().opacity(0.4)
             footer
         }
-        .frame(width: 592)
+        .frame(width: 588)
         .modifier(GlassPanelSurface(
             cornerRadius: 18,
             reduceTransparency: reduceTransparency,
@@ -44,7 +50,7 @@ struct LauncherPanelView: View {
             LauncherSearchField(
                 text: $service.query,
                 focusRequestID: service.focusRequestID,
-                placeholder: "Search apps, math, or snap active window…",
+                placeholder: "Search apps, clipboard, math, or commands…",
                 onMoveUp: { service.moveSelection(delta: -1) },
                 onMoveDown: { service.moveSelection(delta: 1) },
                 onSubmit: { service.executeSelected() },
@@ -73,7 +79,7 @@ struct LauncherPanelView: View {
             Image(systemName: "hand.raised.fill")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.orange)
-            Text("Grant Accessibility permission to snap the active window.")
+            Text("Grant Accessibility permission to snap windows or auto-paste.")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -111,27 +117,51 @@ struct LauncherPanelView: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 20))
                         .foregroundStyle(.tertiary)
-                    Text("No matching apps or window actions")
+                    Text("No matching apps or commands")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, minHeight: 160, maxHeight: 312)
+                .frame(maxWidth: .infinity, minHeight: 160, maxHeight: 336)
             } else {
                 ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 3) {
+                    ScrollView(.vertical, showsIndicators: !isEmptyQuery) {
+                        LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(Array(service.results.enumerated()), id: \.element.id) { index, item in
+                                if let headerTitle = sectionHeaderTitle(for: item, at: index) {
+                                    Text(headerTitle)
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .textCase(.uppercase)
+                                        .padding(.horizontal, 10)
+                                        .padding(.top, index == 0 ? 2 : 8)
+                                        .padding(.bottom, 2)
+                                }
                                 row(for: item, at: index)
                                     .id(item.id)
                             }
                         }
-                        .padding(8)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 8)
                     }
-                    .frame(height: 312)
-                    .onChange(of: service.selectedIndex) {
+                    .frame(height: 336)
+                    // Scroll ONLY on explicit keyboard Up/Down navigation — never on hover or pointer rest.
+                    .onChange(of: service.keyboardNavigationID) {
                         guard let selected = service.selectedItem else { return }
                         withAnimation(MacMenderMotion.feedback(reduceMotion: reduceMotion)) {
                             proxy.scrollTo(selected.id, anchor: .center)
+                        }
+                    }
+                    // Snap cleanly to top when reopened or query changes without fighting the user.
+                    .onChange(of: service.focusRequestID) {
+                        hoveredID = nil
+                        if let first = service.results.first {
+                            proxy.scrollTo(first.id, anchor: .top)
+                        }
+                    }
+                    .onChange(of: service.query) {
+                        hoveredID = nil
+                        if let first = service.results.first {
+                            proxy.scrollTo(first.id, anchor: .top)
                         }
                     }
                 }
@@ -139,15 +169,31 @@ struct LauncherPanelView: View {
         }
     }
 
+    private func sectionHeaderTitle(for item: LauncherItem, at index: Int) -> String? {
+        guard isEmptyQuery else { return nil }
+        if index == 0 {
+            if case .app = item { return "Your Apps" }
+        }
+        if case .quickAction = item {
+            if index == 0 { return "Quick Access" }
+            if case .app = service.results[index - 1] {
+                return "Quick Access"
+            }
+        }
+        return nil
+    }
+
     private func row(for item: LauncherItem, at index: Int) -> some View {
         let isSelected = index == service.selectedIndex
+        let isHovered = hoveredID == item.id && !isSelected
+
         return Button {
             service.select(index: index)
             service.execute(item)
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 11) {
                 itemIcon(item)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1.5) {
                     HStack(spacing: 6) {
                         Text(item.title)
                             .font(.system(size: 13.5, weight: .medium))
@@ -163,23 +209,38 @@ struct LauncherPanelView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                        .truncationMode(.tail)
                 }
                 Spacer(minLength: 8)
-                Text(item.categoryLabel)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(isSelected ? .primary : .tertiary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(
-                        Color.primary.opacity(isSelected ? 0.12 : 0.06),
-                        in: Capsule()
-                    )
+                HStack(spacing: 6) {
+                    if case .quickAction(_, _, let badge) = item, let badge {
+                        Text(badge)
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2.5)
+                            .background(Color.primary.opacity(0.07), in: Capsule())
+                    } else if !isEmptyQuery {
+                        Text(item.categoryLabel)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(isSelected ? .primary : .tertiary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2.5)
+                            .background(Color.primary.opacity(isSelected ? 0.11 : 0.05), in: Capsule())
+                    }
+
+                    if index < 9 {
+                        Text(isSelected ? "↵" : "⌘\(index + 1)")
+                            .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                            .foregroundStyle(isSelected ? .primary : .tertiary)
+                            .frame(minWidth: 22, alignment: .trailing)
+                    }
+                }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.vertical, 7)
             .background(
-                Color.primary.opacity(isSelected ? 0.12 : 0),
+                Color.primary.opacity(isSelected ? 0.12 : (isHovered ? 0.055 : 0)),
                 in: RoundedRectangle(cornerRadius: MacMenderRadius.content, style: .continuous)
             )
             .overlay {
@@ -191,7 +252,9 @@ struct LauncherPanelView: View {
         .buttonStyle(.plain)
         .onHover { hovering in
             if hovering {
-                service.select(index: index)
+                hoveredID = item.id
+            } else if hoveredID == item.id {
+                hoveredID = nil
             }
         }
     }
@@ -200,17 +263,23 @@ struct LauncherPanelView: View {
     private func itemIcon(_ item: LauncherItem) -> some View {
         switch item {
         case .calculation:
-            Image(systemName: "equal.square.fill")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.mint)
-                .frame(width: 28, height: 28)
-                .background(Color.mint.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            badgeIcon(systemName: "equal.square.fill", tint: .mint)
+        case .openURL:
+            badgeIcon(systemName: "globe", tint: .blue)
+        case .quickAction(let action, _, _):
+            let tint: Color = switch action {
+            case .clipboardHistory: .teal
+            case .macMenderSettings: .blue
+            case .lockScreen: .orange
+            case .sleepMac: .indigo
+            }
+            badgeIcon(systemName: action.symbolName, tint: tint)
+        case .clipboardSnippet:
+            badgeIcon(systemName: "doc.on.clipboard", tint: .teal)
         case .snap(let action):
-            Image(systemName: action.symbolName)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 28, height: 28)
-                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            badgeIcon(systemName: action.symbolName, tint: .accentColor)
+        case .webSearch:
+            badgeIcon(systemName: "magnifyingglass", tint: .secondary)
         case .app(let app):
             Image(nsImage: service.appCatalog.icon(for: app))
                 .resizable()
@@ -219,13 +288,21 @@ struct LauncherPanelView: View {
         }
     }
 
+    private func badgeIcon(systemName: String, tint: Color) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: 14.5, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 28, height: 28)
+            .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+
     private var footer: some View {
         HStack(spacing: 12) {
-            Text("macMender Launcher · \(service.launcherShortcut.displaySymbol)")
+            Text("macMender · \(service.launcherShortcut.displaySymbol)")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
             Spacer()
-            Text("↑ ↓ navigate   ·   ↵ run   ·   esc dismiss")
+            Text("⌘1–9 quick open   ·   ↑ ↓ move   ·   ↵ run   ·   esc close")
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.tertiary)
         }

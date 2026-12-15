@@ -7,7 +7,7 @@ import SwiftUI
 final class LauncherService: ObservableObject {
     @Published var query: String = "" {
         didSet {
-            updateResults()
+            updateResults(resetSelection: true)
         }
     }
     @Published var isEnabled: Bool = true {
@@ -62,12 +62,18 @@ final class LauncherService: ObservableObject {
     }
     @Published private(set) var results: [LauncherItem] = []
     @Published private(set) var selectedIndex: Int = 0
+    @Published private(set) var keyboardNavigationID: Int = 0
     @Published private(set) var isShowing: Bool = false
     @Published private(set) var statusMessage: String?
     @Published private(set) var needsAccessibilityPermission: Bool = false
     @Published private(set) var focusRequestID: Int = 0
     @Published private(set) var isHotkeyRegistered: Bool = false
     @Published private(set) var areSnapHotkeysRegistered: Bool = false
+
+    var onOpenClipboard: (() -> Void)?
+    var onOpenSettings: (() -> Void)?
+    var onPasteClipboardContent: ((String) -> Void)?
+    var clipboardContextProvider: (() -> (shortcut: String, entries: [ClipboardEntry]))?
 
     let appCatalog: AppCatalogService
     let snapAssist: SnapAssistService
@@ -89,7 +95,7 @@ final class LauncherService: ObservableObject {
     private static let snapUpHotkeyID: UInt32 = 12
     private static let snapDownHotkeyID: UInt32 = 13
 
-    private static let panelWidth: CGFloat = 640
+    private static let panelWidth: CGFloat = 636
     private static let panelHeight: CGFloat = 468
     private static let enabledDefaultsKey = "macMender.launcher.enabled"
     private static let launcherShortcutKey = "macMender.launcher.customShortcut"
@@ -136,11 +142,11 @@ final class LauncherService: ObservableObject {
 
         appCatalog.$apps
             .sink { [weak self] _ in
-                self?.updateResults()
+                self?.updateResults(resetSelection: false)
             }
             .store(in: &cancellables)
 
-        updateResults()
+        updateResults(resetSelection: true)
     }
 
     var selectedItem: LauncherItem? {
@@ -150,7 +156,8 @@ final class LauncherService: ObservableObject {
 
     func start() {
         isRuntimeActive = true
-        appCatalog.refresh()
+        appCatalog.refreshIfNeeded()
+        _ = ensurePanel()
         syncHotkeys()
     }
 
@@ -179,11 +186,17 @@ final class LauncherService: ObservableObject {
             targetApplication = frontmost
         }
 
+        // Instant in-memory state refresh (zero disk I/O on open).
+        appCatalog.updateRunningStatesInMemory()
+        appCatalog.refreshIfNeeded()
+
         needsAccessibilityPermission = !snapper.isAccessibilityTrusted
         statusMessage = nil
-        query = ""
-        updateResults()
-        appCatalog.refresh()
+        if !query.isEmpty {
+            query = ""
+        } else {
+            updateResults(resetSelection: true)
+        }
 
         let panel = ensurePanel()
         positionPanel(panel)
@@ -203,6 +216,7 @@ final class LauncherService: ObservableObject {
     func moveSelection(delta: Int) {
         guard !results.isEmpty else { return }
         selectedIndex = (selectedIndex + delta + results.count) % results.count
+        keyboardNavigationID &+= 1
     }
 
     func select(index: Int) {
@@ -215,12 +229,50 @@ final class LauncherService: ObservableObject {
         execute(item)
     }
 
+    func executeAt(index: Int) {
+        guard results.indices.contains(index) else { return }
+        selectedIndex = index
+        execute(results[index])
+    }
+
     func execute(_ item: LauncherItem) {
         switch item {
         case .calculation(_, let result):
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(result, forType: .string)
             dismiss()
+
+        case .openURL(_, let url):
+            dismiss()
+            NSWorkspace.shared.open(url)
+
+        case .quickAction(let action, _, _):
+            recordUsage(for: item)
+            dismiss()
+            switch action {
+            case .clipboardHistory:
+                DispatchQueue.main.async { [weak self] in
+                    self?.onOpenClipboard?()
+                }
+            case .macMenderSettings:
+                DispatchQueue.main.async { [weak self] in
+                    self?.onOpenSettings?()
+                }
+            case .lockScreen:
+                Self.lockScreen()
+            case .sleepMac:
+                Self.sleepMac()
+            }
+
+        case .clipboardSnippet(_, _, let content, _):
+            dismiss()
+            if let onPasteClipboardContent {
+                onPasteClipboardContent(content)
+            } else {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(content, forType: .string)
+            }
+
         case .snap(let action):
             let result = snapper.snap(action, targetApplication: targetApplication)
             switch result {
@@ -243,12 +295,21 @@ final class LauncherService: ObservableObject {
             case .failed(let reason):
                 statusMessage = reason
             }
+
         case .app(let app):
             recordUsage(for: item)
+            appCatalog.recordAppActivation(at: app.url)
             dismiss()
             let config = NSWorkspace.OpenConfiguration()
             config.activates = true
             NSWorkspace.shared.openApplication(at: app.url, configuration: config)
+
+        case .webSearch(let searchQuery):
+            dismiss()
+            if let encoded = searchQuery.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+               let url = URL(string: "https://www.google.com/search?q=\(encoded)") {
+                NSWorkspace.shared.open(url)
+            }
         }
     }
 
@@ -354,15 +415,17 @@ final class LauncherService: ObservableObject {
         UserDefaults.standard.set(usageCounts, forKey: Self.usageDefaultsKey)
     }
 
-    private func updateResults() {
+    private func updateResults(resetSelection: Bool) {
+        let clipContext = clipboardContextProvider?()
         results = LauncherSearchEngine.filter(
             query: query,
             apps: appCatalog.apps,
-            usageCounts: usageCounts
+            usageCounts: usageCounts,
+            recentAppPaths: appCatalog.recentAppPaths,
+            clipboardShortcut: clipContext?.shortcut,
+            clipboardEntries: clipContext?.entries ?? []
         )
-        if results.isEmpty {
-            selectedIndex = 0
-        } else if selectedIndex >= results.count {
+        if resetSelection || results.isEmpty || selectedIndex >= results.count {
             selectedIndex = 0
         }
     }
@@ -425,6 +488,17 @@ final class LauncherService: ObservableObject {
         removeLocalKeyMonitor()
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isShowing else { return event }
+
+            // Cmd+1 through Cmd+9 instant launch (Alfred / Raycast style).
+            let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if mods == .command, let chars = event.charactersIgnoringModifiers, let digit = Int(chars), (1...9).contains(digit) {
+                let targetIndex = digit - 1
+                if self.results.indices.contains(targetIndex) {
+                    self.executeAt(index: targetIndex)
+                    return nil
+                }
+            }
+
             switch event.keyCode {
             case 126: // Up arrow
                 self.moveSelection(delta: -1)
@@ -449,6 +523,20 @@ final class LauncherService: ObservableObject {
             NSEvent.removeMonitor(localKeyMonitor)
             self.localKeyMonitor = nil
         }
+    }
+
+    private static func lockScreen() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        task.arguments = ["displaysleepnow"]
+        try? task.run()
+    }
+
+    private static func sleepMac() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        task.arguments = ["sleepnow"]
+        try? task.run()
     }
 }
 

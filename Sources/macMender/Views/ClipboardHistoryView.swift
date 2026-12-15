@@ -4,6 +4,8 @@ import SwiftUI
 struct ClipboardHistoryView: View {
     @ObservedObject var service: ClipboardHistoryService
 
+    @State private var hoveredID: UUID?
+
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityShowBorders) private var showBorders
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -105,10 +107,16 @@ struct ClipboardHistoryView: View {
                         .padding(8)
                     }
                     .frame(height: 306)
-                    .onChange(of: service.selectedIndex) {
+                    .onChange(of: service.keyboardNavigationID) {
                         guard let selected = service.selectedEntry else { return }
                         withAnimation(MacMenderMotion.feedback(reduceMotion: reduceMotion)) {
                             proxy.scrollTo(selected.id, anchor: .center)
+                        }
+                    }
+                    .onChange(of: service.focusRequestID) {
+                        hoveredID = nil
+                        if let first = items.first {
+                            proxy.scrollTo(first.id, anchor: .top)
                         }
                     }
                 }
@@ -118,6 +126,7 @@ struct ClipboardHistoryView: View {
 
     private func row(_ entry: ClipboardEntry, at index: Int) -> some View {
         let isSelected = index == service.selectedIndex
+        let isHovered = hoveredID == entry.id && !isSelected
         return HStack(alignment: .top, spacing: 8) {
             Button {
                 service.select(index: index)
@@ -183,7 +192,7 @@ struct ClipboardHistoryView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(
-            Color.primary.opacity(isSelected ? 0.12 : 0.04),
+            Color.primary.opacity(isSelected ? 0.12 : (isHovered ? 0.08 : 0.04)),
             in: RoundedRectangle(cornerRadius: MacMenderRadius.content, style: .continuous)
         )
         .overlay {
@@ -192,7 +201,9 @@ struct ClipboardHistoryView: View {
         }
         .onHover { hovering in
             if hovering {
-                service.select(index: index)
+                hoveredID = entry.id
+            } else if hoveredID == entry.id {
+                hoveredID = nil
             }
         }
     }

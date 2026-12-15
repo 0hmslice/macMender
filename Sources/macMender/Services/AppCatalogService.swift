@@ -1,13 +1,60 @@
 import AppKit
+import Combine
 import Foundation
 
 @MainActor
 final class AppCatalogService: ObservableObject {
     @Published private(set) var apps: [InstalledApp] = []
+    @Published private(set) var recentAppPaths: [String] = []
     @Published private(set) var isScanning: Bool = false
 
     private var iconCache: [String: NSImage] = [:]
     private var scanTask: Task<Void, Never>?
+    private var lastScanDate: Date?
+    private var cancellables = Set<AnyCancellable>()
+
+    private static let recentAppsKey = "macMender.launcher.recentAppPaths"
+    private static let maxRecentApps = 24
+
+    init() {
+        self.recentAppPaths = UserDefaults.standard.stringArray(forKey: Self.recentAppsKey) ?? []
+        observeAppActivations()
+    }
+
+    /// Instant in-memory update of running flags (microseconds, zero disk I/O).
+    func updateRunningStatesInMemory() {
+        let runningPaths = Set(
+            NSWorkspace.shared.runningApplications
+                .filter { $0.activationPolicy == .regular }
+                .compactMap { $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path }
+        )
+
+        var changed = false
+        var updated = apps
+        for index in updated.indices {
+            let resolvedPath = updated[index].url.resolvingSymlinksInPath().standardizedFileURL.path
+            let isNowRunning = runningPaths.contains(resolvedPath) || runningPaths.contains(updated[index].id)
+            if updated[index].isRunning != isNowRunning {
+                updated[index].isRunning = isNowRunning
+                changed = true
+            }
+        }
+        if changed {
+            apps = updated
+        }
+    }
+
+    /// Scans disk only when the catalog is empty or stale so opening the launcher stays instant.
+    func refreshIfNeeded(maxAge: TimeInterval = 300) {
+        if apps.isEmpty {
+            refresh()
+            return
+        }
+        if let lastScanDate, Date().timeIntervalSince(lastScanDate) < maxAge {
+            return
+        }
+        refresh()
+    }
 
     func refresh() {
         scanTask?.cancel()
@@ -19,7 +66,7 @@ final class AppCatalogService: ObservableObject {
                 guard let url = app.bundleURL else { return nil }
                 return (url, app.localizedName ?? url.deletingPathExtension().lastPathComponent, app.bundleIdentifier)
             }
-        let runningPaths = Set(runningAppsSnapshot.map { $0.url.standardizedFileURL.path })
+        let runningPaths = Set(runningAppsSnapshot.map { $0.url.resolvingSymlinksInPath().standardizedFileURL.path })
 
         scanTask = Task { [weak self] in
             let discovered = await Task.detached(priority: .userInitiated) {
@@ -30,8 +77,21 @@ final class AppCatalogService: ObservableObject {
             }.value
             guard !Task.isCancelled, let self else { return }
             self.apps = discovered
+            self.lastScanDate = Date()
             self.isScanning = false
+            self.prewarmTopIcons()
         }
+    }
+
+    func recordAppActivation(at url: URL) {
+        let path = url.standardizedFileURL.path
+        if recentAppPaths.first == path { return }
+        recentAppPaths.removeAll { $0 == path }
+        recentAppPaths.insert(path, at: 0)
+        if recentAppPaths.count > Self.maxRecentApps {
+            recentAppPaths.removeLast(recentAppPaths.count - Self.maxRecentApps)
+        }
+        UserDefaults.standard.set(recentAppPaths, forKey: Self.recentAppsKey)
     }
 
     func icon(for app: InstalledApp) -> NSImage {
@@ -42,6 +102,32 @@ final class AppCatalogService: ObservableObject {
         icon.size = NSSize(width: 28, height: 28)
         iconCache[app.id] = icon
         return icon
+    }
+
+    private func prewarmTopIcons() {
+        let recentSet = Set(recentAppPaths.prefix(10))
+        let topApps = apps.filter { $0.isRunning || recentSet.contains($0.id) }.prefix(14)
+        for app in topApps where iconCache[app.id] == nil {
+            let icon = NSWorkspace.shared.icon(forFile: app.url.path)
+            icon.size = NSSize(width: 28, height: 28)
+            iconCache[app.id] = icon
+        }
+    }
+
+    private func observeAppActivations() {
+        NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .sink { [weak self] notification in
+                guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      app.activationPolicy == .regular,
+                      let bundleURL = app.bundleURL else {
+                    return
+                }
+                Task { @MainActor [weak self] in
+                    self?.recordAppActivation(at: bundleURL)
+                }
+            }
+            .store(in: &cancellables)
     }
 
     nonisolated static func defaultSearchDirectories(fileManager: FileManager = .default) -> [URL] {
@@ -79,7 +165,6 @@ final class AppCatalogService: ObservableObject {
             )
         }
 
-        // Always include Finder.app from CoreServices if present.
         let finderURL = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")
         if fileManager.fileExists(atPath: finderURL.path) {
             appendApp(
@@ -92,7 +177,6 @@ final class AppCatalogService: ObservableObject {
             )
         }
 
-        // Include any currently running GUI apps installed outside standard directories.
         for running in runningApps {
             appendApp(
                 at: running.url,

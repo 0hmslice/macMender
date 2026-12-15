@@ -58,5 +58,15 @@ final class LauncherTests: XCTestCase {
 
         let appResults = LauncherSearchEngine.filter(query: "saf", apps: apps)
         XCTAssertEqual(appResults.first, .app(apps[0]))
+
+        let emptyResults = LauncherSearchEngine.filter(
+            query: "",
+            apps: apps,
+            recentAppPaths: [apps[1].id],
+            clipboardShortcut: "⌃⇧ V"
+        )
+        XCTAssertEqual(emptyResults.first, .app(apps[1]))
+        XCTAssertFalse(emptyResults.contains(where: { if case .snap = $0 { return true }; return false }))
+        XCTAssertTrue(emptyResults.contains(where: { if case .quickAction(.clipboardHistory, _, _) = $0 { return true }; return false }))
     }
 }
