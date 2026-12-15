@@ -2,9 +2,6 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
-// Xcode 26 lacks complete concurrency annotations for these Objective-C snapshots.
-// This main-actor service only reads the returned content.
-@preconcurrency import ScreenCaptureKit
 
 @MainActor
 final class PermissionService: ObservableObject {
@@ -12,7 +9,6 @@ final class PermissionService: ObservableObject {
     @Published private(set) var screenRecording: PermissionState = .missing
     @Published private(set) var inputMonitoring: PermissionState = .missing
 
-    private var screenRecordingProbeTask: Task<Void, Never>?
     private var onboardingPollTask: Task<Void, Never>?
 
     var needsAttention: Bool {
@@ -22,13 +18,10 @@ final class PermissionService: ObservableObject {
     func refresh() {
         accessibility = AXIsProcessTrusted() ? .granted : .missing
         inputMonitoring = CGPreflightListenEventAccess() ? .granted : .missing
-        if CGPreflightScreenCaptureAccess() {
-            screenRecordingProbeTask?.cancel()
-            screenRecording = .granted
-        } else {
-            screenRecording = .missing
-            probeScreenCaptureKitAccess()
-        }
+        // Use CGPreflightScreenCaptureAccess() exclusively during passive refreshes.
+        // Calling SCShareableContent.current triggers a system Screen Recording prompt
+        // whenever TCC hasn't matched the current binary signature yet.
+        screenRecording = CGPreflightScreenCaptureAccess() ? .granted : .missing
     }
 
     func requestAccessibility() {
@@ -89,24 +82,6 @@ final class PermissionService: ObservableObject {
     private func openSettingsPane(_ string: String) {
         guard let url = URL(string: string) else { return }
         NSWorkspace.shared.open(url)
-    }
-
-    private func probeScreenCaptureKitAccess() {
-        guard screenRecordingProbeTask == nil else { return }
-        screenRecordingProbeTask = Task { @MainActor [weak self] in
-            defer { self?.screenRecordingProbeTask = nil }
-
-            do {
-                let content = try await SCShareableContent.current
-                guard !Task.isCancelled else { return }
-                if !content.displays.isEmpty || !content.windows.isEmpty {
-                    self?.screenRecording = .granted
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                self?.screenRecording = .missing
-            }
-        }
     }
 
     private func refreshAccessibilityAfterTCCChange() {
