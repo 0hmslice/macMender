@@ -27,6 +27,8 @@ jobs:
         run: |
           xcodebuild -version
           swift --version
+      - name: Repo invariant lints
+        run: ./script/check_invariants.sh
       - name: Build
         run: swift build
       - name: Test behavior and migrations

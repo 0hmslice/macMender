@@ -99,7 +99,6 @@ final class LauncherService: ObservableObject {
     private static let panelHeight: CGFloat = 468
     private static let enabledDefaultsKey = "macMender.launcher.enabled"
     private static let launcherShortcutKey = "macMender.launcher.customShortcut"
-    private static let legacyShortcutDefaultsKey = "macMender.launcher.shortcutPreset"
     private static let snapLeftShortcutKey = "macMender.snap.leftShortcut"
     private static let snapRightShortcutKey = "macMender.snap.rightShortcut"
     private static let snapMaximizeShortcutKey = "macMender.snap.maximizeShortcut"
@@ -131,9 +130,7 @@ final class LauncherService: ObservableObject {
         if defaults.object(forKey: Self.snapAssistDefaultsKey) != nil {
             self.snapAssistEnabled = defaults.bool(forKey: Self.snapAssistDefaultsKey)
         }
-        let legacyLauncher = defaults.string(forKey: Self.legacyShortcutDefaultsKey)
-            .flatMap(LauncherShortcutPreset.init(rawValue:))?.customHotkey
-        self.launcherShortcut = Self.loadHotkey(forKey: Self.launcherShortcutKey) ?? legacyLauncher ?? .defaultLauncher
+        self.launcherShortcut = Self.loadHotkey(forKey: Self.launcherShortcutKey) ?? .defaultLauncher
         self.snapLeftShortcut = Self.loadHotkey(forKey: Self.snapLeftShortcutKey) ?? .defaultSnapLeft
         self.snapRightShortcut = Self.loadHotkey(forKey: Self.snapRightShortcutKey) ?? .defaultSnapRight
         self.snapMaximizeShortcut = Self.loadHotkey(forKey: Self.snapMaximizeShortcutKey) ?? .defaultSnapMaximize

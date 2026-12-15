@@ -47,10 +47,11 @@ struct LauncherPanelView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
-            LauncherSearchField(
+            NonActivatingSearchField(
                 text: $service.query,
                 focusRequestID: service.focusRequestID,
                 placeholder: "Search apps, clipboard, math, or commands…",
+                fontSize: 17,
                 onMoveUp: { service.moveSelection(delta: -1) },
                 onMoveDown: { service.moveSelection(delta: 1) },
                 onSubmit: { service.executeSelected() },
@@ -194,17 +195,10 @@ struct LauncherPanelView: View {
             HStack(spacing: 11) {
                 itemIcon(item)
                 VStack(alignment: .leading, spacing: 1.5) {
-                    HStack(spacing: 6) {
-                        Text(item.title)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        if case .app(let app) = item, app.isRunning {
-                            Circle()
-                                .fill(Color.green)
-                                .frame(width: 6, height: 6)
-                        }
-                    }
+                    Text(item.title)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
                     Text(item.subtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
@@ -311,79 +305,4 @@ struct LauncherPanelView: View {
     }
 }
 
-/// AppKit NSTextField wrapper that reliably claims first responder inside a `.nonactivatingPanel`
-/// without activating macMender or stealing focus from the frontmost app.
-private struct LauncherSearchField: NSViewRepresentable {
-    @Binding var text: String
-    var focusRequestID: Int
-    var placeholder: String
-    var onMoveUp: () -> Void
-    var onMoveDown: () -> Void
-    var onSubmit: () -> Void
-    var onCancel: () -> Void
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
-    }
-
-    func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
-        field.isBordered = false
-        field.isBezeled = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.font = .systemFont(ofSize: 17, weight: .regular)
-        field.placeholderString = placeholder
-        field.lineBreakMode = .byTruncatingTail
-        field.usesSingleLineMode = true
-        field.delegate = context.coordinator
-        return field
-    }
-
-    func updateNSView(_ nsView: NSTextField, context: Context) {
-        context.coordinator.parent = self
-        if nsView.stringValue != text {
-            nsView.stringValue = text
-        }
-        if context.coordinator.lastFocusRequestID != focusRequestID {
-            context.coordinator.lastFocusRequestID = focusRequestID
-            DispatchQueue.main.async {
-                nsView.window?.makeFirstResponder(nsView)
-            }
-        }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        var parent: LauncherSearchField
-        var lastFocusRequestID: Int = -1
-
-        init(parent: LauncherSearchField) {
-            self.parent = parent
-        }
-
-        func controlTextDidChange(_ obj: Notification) {
-            guard let field = obj.object as? NSTextField else { return }
-            parent.text = field.stringValue
-        }
-
-        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-            switch commandSelector {
-            case #selector(NSResponder.moveUp(_:)):
-                parent.onMoveUp()
-                return true
-            case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)):
-                parent.onMoveDown()
-                return true
-            case #selector(NSResponder.insertNewline(_:)):
-                parent.onSubmit()
-                return true
-            case #selector(NSResponder.cancelOperation(_:)):
-                parent.onCancel()
-                return true
-            default:
-                return false
-            }
-        }
-    }
-}

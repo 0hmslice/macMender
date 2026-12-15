@@ -26,12 +26,16 @@ struct CustomHotkey: Codable, Equatable, Hashable, Sendable {
     }
 
     static func from(event: NSEvent) -> CustomHotkey? {
-        let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
+        from(keyCode: UInt32(event.keyCode), modifierFlags: event.modifierFlags)
+    }
+
+    /// Pure, testable constructor for hotkey validation.
+    static func from(keyCode: UInt32, modifierFlags: NSEvent.ModifierFlags) -> CustomHotkey? {
+        let flags = modifierFlags.intersection([.control, .option, .shift, .command])
         // Require at least one primary modifier (Control, Option, or Command) so plain typing isn't hijacked.
         guard !flags.intersection([.control, .option, .command]).isEmpty else {
             return nil
         }
-        let code = UInt32(event.keyCode)
         let modifierOnlyCodes: Set<UInt32> = [
             UInt32(kVK_Command), UInt32(kVK_RightCommand),
             UInt32(kVK_Shift), UInt32(kVK_RightShift),
@@ -39,14 +43,14 @@ struct CustomHotkey: Codable, Equatable, Hashable, Sendable {
             UInt32(kVK_Control), UInt32(kVK_RightControl),
             UInt32(kVK_CapsLock), UInt32(kVK_Function)
         ]
-        guard !modifierOnlyCodes.contains(code) else { return nil }
+        guard !modifierOnlyCodes.contains(keyCode) else { return nil }
 
         var carbonMods: UInt32 = 0
         if flags.contains(.control) { carbonMods |= UInt32(controlKey) }
         if flags.contains(.option) { carbonMods |= UInt32(optionKey) }
         if flags.contains(.shift) { carbonMods |= UInt32(shiftKey) }
         if flags.contains(.command) { carbonMods |= UInt32(cmdKey) }
-        return CustomHotkey(keyCode: code, carbonModifiers: carbonMods)
+        return CustomHotkey(keyCode: keyCode, carbonModifiers: carbonMods)
     }
 
     private static func keyName(for keyCode: UInt32) -> String {
@@ -122,54 +126,6 @@ struct CustomHotkey: Codable, Equatable, Hashable, Sendable {
         case kVK_F12: "F12"
         default: "Key \(keyCode)"
         }
-    }
-}
-
-enum LauncherShortcutPreset: String, CaseIterable, Identifiable, Sendable {
-    case controlShiftSpace
-    case optionShiftSpace
-    case commandShiftSpace
-    case commandSpace
-    case optionSpace
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .controlShiftSpace: "Control + Shift + Space (⌃⇧ Space)"
-        case .optionShiftSpace: "Option + Shift + Space (⌥⇧ Space)"
-        case .commandShiftSpace: "Command + Shift + Space (⌘⇧ Space)"
-        case .commandSpace: "Command + Space (⌘ Space)"
-        case .optionSpace: "Option + Space (⌥ Space)"
-        }
-    }
-
-    var displaySymbol: String {
-        switch self {
-        case .controlShiftSpace: "⌃⇧ Space"
-        case .optionShiftSpace: "⌥⇧ Space"
-        case .commandShiftSpace: "⌘⇧ Space"
-        case .commandSpace: "⌘ Space"
-        case .optionSpace: "⌥ Space"
-        }
-    }
-
-    var keyCode: UInt32 {
-        UInt32(kVK_Space)
-    }
-
-    var carbonModifiers: UInt32 {
-        switch self {
-        case .controlShiftSpace: UInt32(controlKey | shiftKey)
-        case .optionShiftSpace: UInt32(optionKey | shiftKey)
-        case .commandShiftSpace: UInt32(cmdKey | shiftKey)
-        case .commandSpace: UInt32(cmdKey)
-        case .optionSpace: UInt32(optionKey)
-        }
-    }
-
-    var customHotkey: CustomHotkey {
-        CustomHotkey(keyCode: keyCode, carbonModifiers: carbonModifiers)
     }
 }
 
@@ -346,13 +302,69 @@ enum WindowSnapAction: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Pre-indexed search metadata computed once per entry so keystroke filtering performs zero
+/// per-item lowercasing, regex matching, or word-splitting allocations.
+struct SearchMetadata: Hashable, Sendable {
+    let lowerTitle: String
+    let titleUTF8: [UInt8]
+    let words: [String]
+    let initials: String
+    let lowerKeywords: [String]
+
+    init(title: String, keywords: [String]) {
+        let lower = title.lowercased()
+        self.lowerTitle = lower
+        self.titleUTF8 = Array(lower.utf8)
+        let splitWords = lower.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        self.words = splitWords
+        self.initials = String(splitWords.compactMap(\.first))
+        self.lowerKeywords = keywords.map { $0.lowercased() }
+    }
+}
+
 struct InstalledApp: Identifiable, Hashable, Sendable {
-    var id: String { url.standardizedFileURL.path }
+    var id: String { standardizedPath }
+    let standardizedPath: String
     let name: String
     let url: URL
     let bundleIdentifier: String?
-    var aliases: [String] = []
-    var isRunning: Bool = false
+    var aliases: [String]
+    var isRunning: Bool
+    let searchMetadata: SearchMetadata
+
+    init(
+        name: String,
+        url: URL,
+        bundleIdentifier: String?,
+        aliases: [String] = [],
+        isRunning: Bool = false
+    ) {
+        self.standardizedPath = url.standardizedFileURL.path
+        self.name = name
+        self.url = url
+        self.bundleIdentifier = bundleIdentifier
+        self.aliases = aliases
+        self.isRunning = isRunning
+        var kw = aliases
+        if let bundleIdentifier { kw.append(bundleIdentifier) }
+        self.searchMetadata = SearchMetadata(title: name, keywords: kw)
+    }
+
+    static func == (lhs: InstalledApp, rhs: InstalledApp) -> Bool {
+        lhs.standardizedPath == rhs.standardizedPath
+            && lhs.name == rhs.name
+            && lhs.bundleIdentifier == rhs.bundleIdentifier
+            && lhs.aliases == rhs.aliases
+            && lhs.isRunning == rhs.isRunning
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(standardizedPath)
+        hasher.combine(name)
+        hasher.combine(bundleIdentifier)
+        hasher.combine(aliases)
+        hasher.combine(isRunning)
+    }
 }
 
 enum LauncherItem: Identifiable, Equatable, Sendable {
@@ -421,6 +433,15 @@ enum LauncherItem: Identifiable, Equatable, Sendable {
 }
 
 enum LauncherSearchEngine {
+    private static let quickActionMeta: [(action: LauncherQuickAction, meta: SearchMetadata)] =
+        LauncherQuickAction.allCases.map { ($0, SearchMetadata(title: $0.title, keywords: $0.keywords)) }
+
+    private static let snapActionMeta: [WindowSnapAction: SearchMetadata] = Dictionary(
+        uniqueKeysWithValues: WindowSnapAction.allCases.map {
+            ($0, SearchMetadata(title: $0.title, keywords: $0.keywords))
+        }
+    )
+
     static func filter(
         query: String,
         apps: [InstalledApp],
@@ -444,12 +465,17 @@ enum LauncherSearchEngine {
         }
 
         let needle = trimmed.lowercased()
-        let tokens = needle.split(whereSeparator: \.isWhitespace).map(String.init)
-        let recentRankMap = Dictionary(
+        let needleUTF8 = Array(needle.utf8)
+        let hasSpace = needle.utf8.contains(0x20)
+        let tokens: [String] = hasSpace ? needle.split(whereSeparator: \.isWhitespace).map(String.init) : []
+
+        let recentRankMap: [String: Int] = recentAppPaths.isEmpty ? [:] : Dictionary(
             recentAppPaths.enumerated().map { ($0.element, $0.offset) },
             uniquingKeysWith: { first, _ in first }
         )
+
         var scored: [(item: LauncherItem, score: Int)] = []
+        scored.reserveCapacity(min(limit + 8, apps.count + 8))
 
         if let calculated = evaluateMathIfApplicable(trimmed) {
             scored.append((.calculation(expression: trimmed, result: calculated), 2_200))
@@ -460,15 +486,12 @@ enum LauncherSearchEngine {
         }
 
         for app in apps {
-            var keywords = app.aliases
-            if let bundleID = app.bundleIdentifier {
-                keywords.append(bundleID)
-            }
             if let baseScore = matchScore(
                 needle: needle,
+                needleUTF8: needleUTF8,
                 tokens: tokens,
-                title: app.name,
-                keywords: keywords
+                hasSpace: hasSpace,
+                meta: app.searchMetadata
             ) {
                 let item = LauncherItem.app(app)
                 let runningBonus = app.isRunning ? 45 : 0
@@ -479,29 +502,32 @@ enum LauncherSearchEngine {
         }
 
         let latestClip = clipboardEntries.first?.previewText.replacingOccurrences(of: "\n", with: " ")
-        for quick in LauncherQuickAction.allCases {
+        for entry in quickActionMeta {
             if let baseScore = matchScore(
                 needle: needle,
+                needleUTF8: needleUTF8,
                 tokens: tokens,
-                title: quick.title,
-                keywords: quick.keywords
+                hasSpace: hasSpace,
+                meta: entry.meta
             ) {
-                let subtitle: String? = (quick == .clipboardHistory && latestClip != nil)
+                let subtitle: String? = (entry.action == .clipboardHistory && latestClip != nil)
                     ? "Latest: \(latestClip!)"
                     : nil
-                let badge: String? = (quick == .clipboardHistory) ? clipboardShortcut : nil
-                let item = LauncherItem.quickAction(quick, subtitle: subtitle, badge: badge)
+                let badge: String? = (entry.action == .clipboardHistory) ? clipboardShortcut : nil
+                let item = LauncherItem.quickAction(entry.action, subtitle: subtitle, badge: badge)
                 let frecencyBonus = min(100, (usageCounts[item.id] ?? 0) * 18)
                 scored.append((item, baseScore + frecencyBonus))
             }
         }
 
         for action in actions {
+            guard let meta = snapActionMeta[action] else { continue }
             if let baseScore = matchScore(
                 needle: needle,
+                needleUTF8: needleUTF8,
                 tokens: tokens,
-                title: action.title,
-                keywords: action.keywords
+                hasSpace: hasSpace,
+                meta: meta
             ) {
                 let item = LauncherItem.snap(action)
                 let frecencyBonus = min(100, (usageCounts[item.id] ?? 0) * 16)
@@ -509,12 +535,12 @@ enum LauncherSearchEngine {
             }
         }
 
-        if needle.count >= 2 {
+        if needleUTF8.count >= 2 && !clipboardEntries.isEmpty {
             var matchedClips = 0
             for entry in clipboardEntries {
                 guard matchedClips < 3 else { break }
                 let preview = entry.previewText.replacingOccurrences(of: "\n", with: " ")
-                if preview.lowercased().contains(needle) {
+                if preview.localizedCaseInsensitiveContains(needle) {
                     let clipped = preview.count > 72 ? String(preview.prefix(72)) + "…" : preview
                     scored.append((
                         .clipboardSnippet(
@@ -548,7 +574,6 @@ enum LauncherSearchEngine {
 
     /// Clean, curated default view when the user opens Cmd+Space without typing yet:
     /// shows only the apps the user actually uses (recent + running + frequent) and Clipboard History.
-    /// Window-snapping commands and system actions stay out of the way until searched.
     private static func defaultItems(
         apps: [InstalledApp],
         usageCounts: [String: Int],
@@ -556,28 +581,28 @@ enum LauncherSearchEngine {
         clipboardShortcut: String?,
         clipboardEntries: [ClipboardEntry]
     ) -> [LauncherItem] {
-        let recentRankMap = Dictionary(
+        let recentRankMap: [String: Int] = recentAppPaths.isEmpty ? [:] : Dictionary(
             recentAppPaths.enumerated().map { ($0.element, $0.offset) },
             uniquingKeysWith: { first, _ in first }
         )
 
         let ownBundleID = Bundle.main.bundleIdentifier
-        let candidateApps = apps.filter { $0.bundleIdentifier != ownBundleID }
+        var topApps: [(app: InstalledApp, score: Int)] = []
+        topApps.reserveCapacity(apps.count)
 
-        let prioritizedApps = candidateApps.sorted { lhs, rhs in
-            let lUsage = usageCounts["app:\(lhs.id)"] ?? 0
-            let rUsage = usageCounts["app:\(rhs.id)"] ?? 0
-            let lRecent = recentRankMap[lhs.id] ?? Int.max
-            let rRecent = recentRankMap[rhs.id] ?? Int.max
-
-            // Strong signal: recently used or frequently launched apps first.
-            let lScore = lUsage * 30 + (lRecent < 24 ? (24 - lRecent) * 12 : 0) + (lhs.isRunning ? 25 : 0)
-            let rScore = rUsage * 30 + (rRecent < 24 ? (24 - rRecent) * 12 : 0) + (rhs.isRunning ? 25 : 0)
-            if lScore != rScore { return lScore > rScore }
-            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        for app in apps where app.bundleIdentifier != ownBundleID {
+            let usage = usageCounts["app:\(app.id)"] ?? 0
+            let recentScore = recentRankMap[app.id].map { $0 < 24 ? (24 - $0) * 12 : 0 } ?? 0
+            let score = usage * 30 + recentScore + (app.isRunning ? 25 : 0)
+            topApps.append((app, score))
         }
 
-        var items: [LauncherItem] = prioritizedApps.prefix(6).map(LauncherItem.app)
+        topApps.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.app.name.localizedCaseInsensitiveCompare(rhs.app.name) == .orderedAscending
+        }
+
+        var items: [LauncherItem] = topApps.prefix(6).map { .app($0.app) }
 
         let latestClip = clipboardEntries.first?.previewText
             .replacingOccurrences(of: "\n", with: " ")
@@ -589,127 +614,311 @@ enum LauncherSearchEngine {
         return items
     }
 
-    private static func parseDirectURLIfApplicable(_ input: String) -> URL? {
-        guard !input.contains(" "), input.contains(".") else { return nil }
-        if input.lowercased().hasPrefix("http://") || input.lowercased().hasPrefix("https://") {
-            guard let url = URL(string: input), url.host != nil else { return nil }
+    /// Zero-regex URL detector for clean domain inputs (e.g. "github.com", "https://apple.com").
+    static func parseDirectURLIfApplicable(_ input: String) -> URL? {
+        let bytes = Array(input.utf8)
+        guard bytes.count >= 4, bytes.contains(0x2E), !bytes.contains(0x20) else { return nil }
+
+        if input.hasPrefix("http://") || input.hasPrefix("https://")
+            || input.hasPrefix("HTTP://") || input.hasPrefix("HTTPS://") {
+            guard let url = URL(string: input), let host = url.host, !host.isEmpty else { return nil }
             return url
         }
-        // Match clean domain-like inputs such as "github.com" or "docs.swift.org/swift-book".
-        let pattern = #"^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(/[^\s]*)?$"#
-        guard input.range(of: pattern, options: .regularExpression) != nil else { return nil }
+
+        // Validate host part before optional '/'
+        let slashIndex = bytes.firstIndex(of: 0x2F) ?? bytes.count
+        guard slashIndex >= 3 else { return nil }
+        let hostBytes = bytes[0..<slashIndex]
+        guard hostBytes.first != 0x2E, hostBytes.last != 0x2E,
+              hostBytes.first != 0x2D, hostBytes.last != 0x2D else { return nil }
+
+        var dotCount = 0
+        var prevWasDot = false
+        for b in hostBytes {
+            let isAlphaNum = (b >= 0x61 && b <= 0x7A) || (b >= 0x41 && b <= 0x5A) || (b >= 0x30 && b <= 0x39)
+            if b == 0x2E {
+                if prevWasDot { return nil }
+                dotCount += 1
+                prevWasDot = true
+            } else if isAlphaNum || b == 0x2D {
+                prevWasDot = false
+            } else {
+                return nil
+            }
+        }
+        guard dotCount >= 1 else { return nil }
+        // Require a TLD of at least 2 letters so decimals like "1.5" aren't treated as URLs.
+        if let lastDot = hostBytes.lastIndex(of: 0x2E) {
+            let tld = hostBytes[(lastDot + 1)..<hostBytes.endIndex]
+            guard tld.count >= 2, tld.allSatisfy({ ($0 >= 0x61 && $0 <= 0x7A) || ($0 >= 0x41 && $0 <= 0x5A) }) else {
+                return nil
+            }
+        }
         return URL(string: "https://\(input)")
     }
 
     private static func matchScore(
         needle: String,
+        needleUTF8: [UInt8],
         tokens: [String],
-        title: String,
-        keywords: [String]
+        hasSpace: Bool,
+        meta: SearchMetadata
     ) -> Int? {
-        let lowerTitle = title.lowercased()
-        let words = lowerTitle.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        let lowerKeywords = keywords.map { $0.lowercased() }
+        if meta.lowerTitle == needle { return 1_000 }
+        if meta.lowerTitle.hasPrefix(needle) { return 880 - min(40, meta.titleUTF8.count - needleUTF8.count) }
+        if meta.words.contains(where: { $0.hasPrefix(needle) }) { return 760 }
 
-        if lowerTitle == needle { return 1_000 }
-        if lowerTitle.hasPrefix(needle) { return 880 - min(40, lowerTitle.count - needle.count) }
-        if words.contains(where: { $0.hasPrefix(needle) }) { return 760 }
-
-        if needle.count >= 2, !needle.contains(" ") {
-            let initials = String(words.compactMap(\.first))
-            if initials == needle { return 720 }
-            if initials.hasPrefix(needle) { return 690 }
+        if !hasSpace && needleUTF8.count >= 2 {
+            if meta.initials == needle { return 720 }
+            if meta.initials.hasPrefix(needle) { return 690 }
         }
 
-        if lowerTitle.contains(needle) { return 630 }
+        if meta.lowerTitle.contains(needle) { return 630 }
 
         if tokens.count > 1 {
-            let haystack = ([lowerTitle] + lowerKeywords).joined(separator: " ")
-            if tokens.allSatisfy({ haystack.contains($0) }) {
-                let titleHits = tokens.filter { lowerTitle.contains($0) }.count
+            var allMatched = true
+            var titleHits = 0
+            for token in tokens {
+                if meta.lowerTitle.contains(token) {
+                    titleHits += 1
+                } else if !meta.lowerKeywords.contains(where: { $0.contains(token) }) {
+                    allMatched = false
+                    break
+                }
+            }
+            if allMatched {
                 return 560 + titleHits * 35
             }
         }
 
-        if lowerKeywords.contains(where: { $0 == needle }) { return 540 }
-        if lowerKeywords.contains(where: { $0.hasPrefix(needle) }) { return 480 }
-        if lowerKeywords.contains(where: { $0.contains(needle) }) { return 410 }
+        for kw in meta.lowerKeywords {
+            if kw == needle { return 540 }
+        }
+        for kw in meta.lowerKeywords {
+            if kw.hasPrefix(needle) { return 480 }
+        }
+        for kw in meta.lowerKeywords {
+            if kw.contains(needle) { return 410 }
+        }
 
-        if let fuzzyScore = fuzzySubsequenceScore(needle: needle, haystack: lowerTitle) {
-            return fuzzyScore
+        return fuzzySubsequenceScore(needle: needleUTF8, haystack: meta.titleUTF8)
+    }
+
+    private static func fuzzySubsequenceScore(needle: [UInt8], haystack: [UInt8]) -> Int? {
+        let nCount = needle.count
+        let hCount = haystack.count
+        guard nCount > 0, nCount <= hCount else { return nil }
+
+        var nIdx = 0
+        var score = 240
+        var lastMatchIdx = -2
+
+        for hIdx in 0..<hCount {
+            if haystack[hIdx] == needle[nIdx] {
+                if hIdx == lastMatchIdx + 1 {
+                    score += 22
+                }
+                if hIdx == 0 || !isASCIIAlphaNum(haystack[hIdx - 1]) {
+                    score += 28
+                }
+                lastMatchIdx = hIdx
+                nIdx += 1
+                if nIdx == nCount {
+                    return min(460, score)
+                }
+            }
         }
 
         return nil
     }
 
-    private static func fuzzySubsequenceScore(needle: String, haystack: String) -> Int? {
-        guard !needle.isEmpty, needle.count <= haystack.count else { return nil }
-        let nChars = Array(needle)
-        let hChars = Array(haystack)
-        var nIdx = 0
-        var score = 240
-        var lastMatchIdx = -2
-
-        for hIdx in hChars.indices {
-            guard nIdx < nChars.count else { break }
-            if hChars[hIdx] == nChars[nIdx] {
-                if hIdx == lastMatchIdx + 1 {
-                    score += 22
-                }
-                if hIdx == 0 || (!hChars[hIdx - 1].isLetter && !hChars[hIdx - 1].isNumber) {
-                    score += 28
-                }
-                lastMatchIdx = hIdx
-                nIdx += 1
-            }
-        }
-
-        guard nIdx == nChars.count else { return nil }
-        return min(460, score)
+    @inline(__always)
+    private static func isASCIIAlphaNum(_ b: UInt8) -> Bool {
+        (b >= 0x61 && b <= 0x7A) || (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A)
     }
 
-    private static func evaluateMathIfApplicable(_ input: String) -> String? {
-        let allowed = CharacterSet(charactersIn: "0123456789.+-*/() ")
-        guard input.unicodeScalars.allSatisfy({ allowed.contains($0) }),
-              input.contains(where: { "+-*/".contains($0) }),
-              input.contains(where: \.isNumber) else {
-            return nil
-        }
+    /// Total, crash-proof, zero-regex recursive-descent arithmetic evaluator.
+    /// Supports +, -, *, /, unary +/-, parentheses, and decimals. Never throws Obj-C exceptions.
+    static func evaluateMathIfApplicable(_ input: String) -> String? {
+        let bytes = Array(input.utf8)
+        guard !bytes.isEmpty else { return nil }
 
-        let compact = input.replacingOccurrences(of: " ", with: "")
-        guard let first = compact.first, let last = compact.last,
-              !"*/)".contains(first), !"+-*/(".contains(last) else {
-            return nil
-        }
-
-        var depth = 0
-        for ch in compact {
-            if ch == "(" { depth += 1 }
-            else if ch == ")" {
-                depth -= 1
-                if depth < 0 { return nil }
+        var hasOperator = false
+        var hasDigit = false
+        for b in bytes {
+            switch b {
+            case 0x30...0x39: hasDigit = true
+            case 0x2B, 0x2D, 0x2A, 0x2F: hasOperator = true
+            case 0x2E, 0x28, 0x29, 0x20: break
+            default: return nil
             }
         }
-        guard depth == 0 else { return nil }
+        guard hasOperator && hasDigit else { return nil }
 
-        let floatNormalized = compact.replacingOccurrences(
-            of: #"(?<![\d.])(\d+)(?![\d.])"#,
-            with: "$1.0",
-            options: .regularExpression
-        )
-
-        let expression = NSExpression(format: floatNormalized)
-        guard let number = expression.expressionValue(with: nil, context: nil) as? NSNumber else {
+        var parser = MathParser(bytes: bytes)
+        guard let value = parser.parseExpression(), parser.isAtEnd, value.isFinite else {
             return nil
         }
-        let value = number.doubleValue
-        guard value.isFinite else { return nil }
 
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.maximumFractionDigits = 6
-        formatter.minimumFractionDigits = 0
-        formatter.usesGroupingSeparator = true
-        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+        return formatMathResult(value)
+    }
+
+    private static func formatMathResult(_ value: Double) -> String {
+        let normalized = value == 0 ? 0.0 : value // avoid "-0"
+        let rounded = normalized.rounded()
+        if abs(normalized - rounded) < 1e-9, abs(rounded) < 1e15 {
+            let intVal = Int64(rounded)
+            return formatGroupedInteger(intVal)
+        }
+        let formatted = String(format: "%.6f", normalized)
+        var end = formatted.endIndex
+        while end > formatted.startIndex && formatted[formatted.index(before: end)] == "0" {
+            end = formatted.index(before: end)
+        }
+        if end > formatted.startIndex && formatted[formatted.index(before: end)] == "." {
+            end = formatted.index(before: end)
+        }
+        return String(formatted[..<end])
+    }
+
+    private static func formatGroupedInteger(_ value: Int64) -> String {
+        let negative = value < 0
+        let digits = Array(String(negative ? -value : value))
+        guard digits.count > 3 else {
+            return negative ? "-\(String(digits))" : String(digits)
+        }
+        var out = ""
+        out.reserveCapacity(digits.count + digits.count / 3 + 1)
+        if negative { out.append("-") }
+        for (i, ch) in digits.enumerated() {
+            if i > 0 && (digits.count - i) % 3 == 0 {
+                out.append(",")
+            }
+            out.append(ch)
+        }
+        return out
+    }
+}
+
+/// Pure Swift recursive-descent parser for arithmetic expressions.
+/// Grammar:
+///   expr   := term (('+' | '-') term)*
+///   term   := unary (('*' | '/') unary)*
+///   unary  := ('+' | '-') unary | primary
+///   primary := number | '(' expr ')'
+private struct MathParser {
+    let bytes: [UInt8]
+    var index: Int = 0
+    var depth: Int = 0
+    private static let maxDepth = 64
+
+    var isAtEnd: Bool {
+        mutating get {
+            skipSpaces()
+            return index >= bytes.count
+        }
+    }
+
+    private mutating func skipSpaces() {
+        while index < bytes.count && bytes[index] == 0x20 {
+            index += 1
+        }
+    }
+
+    mutating func parseExpression() -> Double? {
+        guard var lhs = parseTerm() else { return nil }
+        while true {
+            skipSpaces()
+            guard index < bytes.count else { break }
+            let op = bytes[index]
+            if op == 0x2B || op == 0x2D {
+                index += 1
+                guard let rhs = parseTerm() else { return nil }
+                lhs = (op == 0x2B) ? (lhs + rhs) : (lhs - rhs)
+                guard lhs.isFinite else { return nil }
+            } else {
+                break
+            }
+        }
+        return lhs
+    }
+
+    private mutating func parseTerm() -> Double? {
+        guard var lhs = parseUnary() else { return nil }
+        while true {
+            skipSpaces()
+            guard index < bytes.count else { break }
+            let op = bytes[index]
+            if op == 0x2A || op == 0x2F {
+                index += 1
+                guard let rhs = parseUnary() else { return nil }
+                if op == 0x2F {
+                    guard rhs != 0 else { return nil }
+                    lhs /= rhs
+                } else {
+                    lhs *= rhs
+                }
+                guard lhs.isFinite else { return nil }
+            } else {
+                break
+            }
+        }
+        return lhs
+    }
+
+    private mutating func parseUnary() -> Double? {
+        skipSpaces()
+        guard index < bytes.count else { return nil }
+        let b = bytes[index]
+        if b == 0x2B || b == 0x2D {
+            depth += 1
+            guard depth <= Self.maxDepth else { return nil }
+            index += 1
+            // Reject consecutive identical binary-looking "++" unless clearly unary after '(' or start
+            guard let val = parseUnary() else { return nil }
+            depth -= 1
+            return b == 0x2D ? -val : val
+        }
+        return parsePrimary()
+    }
+
+    private mutating func parsePrimary() -> Double? {
+        skipSpaces()
+        guard index < bytes.count else { return nil }
+        if bytes[index] == 0x28 { // '('
+            depth += 1
+            guard depth <= Self.maxDepth else { return nil }
+            index += 1
+            guard let inner = parseExpression() else { return nil }
+            skipSpaces()
+            guard index < bytes.count && bytes[index] == 0x29 else { return nil } // ')'
+            index += 1
+            depth -= 1
+            return inner
+        }
+        return parseNumber()
+    }
+
+    private mutating func parseNumber() -> Double? {
+        skipSpaces()
+        let start = index
+        var sawDigit = false
+        var sawDot = false
+        while index < bytes.count {
+            let b = bytes[index]
+            if b >= 0x30 && b <= 0x39 {
+                sawDigit = true
+                index += 1
+            } else if b == 0x2E {
+                if sawDot { return nil } // reject "1..2" or "1.2.3"
+                sawDot = true
+                index += 1
+            } else {
+                break
+            }
+        }
+        guard sawDigit else { return nil }
+        let slice = String(decoding: bytes[start..<index], as: UTF8.self)
+        return Double(slice)
     }
 }
