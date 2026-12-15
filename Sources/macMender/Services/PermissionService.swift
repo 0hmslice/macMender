@@ -13,6 +13,7 @@ final class PermissionService: ObservableObject {
     @Published private(set) var inputMonitoring: PermissionState = .missing
 
     private var screenRecordingProbeTask: Task<Void, Never>?
+    private var onboardingPollTask: Task<Void, Never>?
 
     var needsAttention: Bool {
         PermissionStatusPolicy.needsAttention(accessibility: accessibility)
@@ -31,9 +32,10 @@ final class PermissionService: ObservableObject {
     }
 
     func requestAccessibility() {
-        let options = ["AXTrustedCheckOptionPrompt": true]
-        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
         refresh()
+        refreshAccessibilityAfterTCCChange()
     }
 
     func requestScreenRecording() {
@@ -48,6 +50,7 @@ final class PermissionService: ObservableObject {
 
     func openAccessibilitySettings() {
         openSettingsPane("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        refreshAccessibilityAfterTCCChange()
     }
 
     func openScreenRecordingSettings() {
@@ -58,6 +61,29 @@ final class PermissionService: ObservableObject {
     func openInputMonitoringSettings() {
         openSettingsPane("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
         refreshInputMonitoringAfterTCCChange()
+    }
+
+    func revealAppInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+    }
+
+    func startOnboardingPermissionPolling() {
+        onboardingPollTask?.cancel()
+        onboardingPollTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                self.refresh()
+                if self.accessibility == .granted && self.screenRecording == .granted {
+                    return
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    func stopOnboardingPermissionPolling() {
+        onboardingPollTask?.cancel()
+        onboardingPollTask = nil
     }
 
     private func openSettingsPane(_ string: String) {
@@ -79,6 +105,18 @@ final class PermissionService: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.screenRecording = .missing
+            }
+        }
+    }
+
+    private func refreshAccessibilityAfterTCCChange() {
+        Task { @MainActor [weak self] in
+            for delay in [0.3, 1.0, 2.0, 4.0] {
+                try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
+                self?.refresh()
+                if self?.accessibility == .granted {
+                    return
+                }
             }
         }
     }

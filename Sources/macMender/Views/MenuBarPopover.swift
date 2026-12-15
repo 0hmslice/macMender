@@ -69,7 +69,7 @@ struct MenuBarPopover: View {
     private var header: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("macMender")
+                Text(AppIdentity.displayName)
                     .font(.headline)
                 HStack(spacing: 5) {
                     Circle()

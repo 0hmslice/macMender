@@ -36,8 +36,7 @@ final class ProfileStore: ObservableObject {
         }
         #endif
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let folderName = (Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true) ? "macMender-Dev" : "macMender"
-        return base.appendingPathComponent(folderName, isDirectory: true)
+        return base.appendingPathComponent(AppIdentity.supportFolderName, isDirectory: true)
     }
 
     var configURL: URL {

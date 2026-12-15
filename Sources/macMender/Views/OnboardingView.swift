@@ -1,11 +1,14 @@
+import AppKit
 import SwiftUI
 
 /// First-run setup: what macMender does, which features to turn on, and the permissions they need.
 struct OnboardingView: View {
     @ObservedObject var appModel: AppModel
     @State private var step = OnboardingStep.initial
+    @State private var showDragGuide = true
 
     private static let maximumContentWidth: CGFloat = 640
+    private var appName: String { AppIdentity.displayName }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,7 +28,28 @@ struct OnboardingView: View {
             footer
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear { appModel.permissions.refresh() }
+        .onAppear {
+            appModel.permissions.refresh()
+            updatePollingForStep(step)
+        }
+        .onDisappear {
+            appModel.permissions.stopOnboardingPermissionPolling()
+        }
+        .onChange(of: step) { _, newStep in
+            appModel.permissions.refresh()
+            updatePollingForStep(newStep)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            appModel.permissions.refresh()
+        }
+    }
+
+    private func updatePollingForStep(_ currentStep: OnboardingStep) {
+        if currentStep == .permissions {
+            appModel.permissions.startOnboardingPermissionPolling()
+        } else {
+            appModel.permissions.stopOnboardingPermissionPolling()
+        }
     }
 
     private var header: some View {
@@ -36,10 +60,10 @@ struct OnboardingView: View {
                 .frame(width: 76, height: 76)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(step.title)
+                Text(step.title(appName: appName))
                     .font(.title.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
-                Text(step.subtitle)
+                Text(step.subtitle(appName: appName))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -164,7 +188,7 @@ struct OnboardingView: View {
         Section {
             PermissionSettingsRow(
                 title: "Accessibility",
-                detail: "Required. Lets macMender see Dock icons, switch and snap windows, auto-paste from Clipboard History, and handle scrolling.",
+                detail: "Required. Lets \(appName) see Dock icons, switch and snap windows, auto-paste from Clipboard History, and handle scrolling.",
                 systemImage: "accessibility",
                 tint: .blue,
                 state: appModel.permissions.accessibility,
@@ -184,7 +208,7 @@ struct OnboardingView: View {
             Text("macOS Permissions")
         } footer: {
             HStack {
-                Text("macOS asks you to approve each one in System Settings. It may ask you to quit and reopen macMender afterwards.")
+                Text("Approve \(appName) in System Settings — status updates automatically once allowed.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -193,10 +217,12 @@ struct OnboardingView: View {
             }
         }
 
-        Section {
-            DisclosureGroup("macMender is not in the list in System Settings") {
-                PermissionDragToAddGuide()
-                    .padding(.vertical, 6)
+        if appModel.permissions.accessibility != .granted {
+            Section {
+                DisclosureGroup("\(appName) is not in the list in System Settings", isExpanded: $showDragGuide) {
+                    PermissionDragToAddGuide()
+                        .padding(.vertical, 6)
+                }
             }
         }
     }
@@ -207,7 +233,7 @@ struct OnboardingView: View {
             Section {
                 SettingsRow(
                     title: "Accessibility is not allowed yet",
-                    detail: "Previews, window switching, and shortcuts stay off until it is. You can also do this later in Privacy.",
+                    detail: "Previews, window switching, and snapping stay off until it is. You can also do this later in Privacy.",
                     systemImage: "exclamationmark.triangle.fill",
                     tint: .orange
                 ) {
@@ -232,12 +258,12 @@ struct OnboardingView: View {
             if appModel.activeProfile.isThreeFingerTapEnabled {
                 tip("Tap a link with three fingers", "It opens in a new tab, just like a middle click.", .input)
             }
-            tip("Look in the menu bar", "macMender's icon has quick switches and opens this window.", .overview)
+            tip("Look in the menu bar", "\(appName)'s icon has quick switches and opens this window.", .overview)
         }
 
         Section {
             SettingsToggle(
-                "Open macMender at login",
+                "Open \(appName) at login",
                 detail: "So it is ready whenever you use your Mac.",
                 isOn: Binding(
                     get: { appModel.loginItems.launchAtLogin },
@@ -298,7 +324,7 @@ struct OnboardingView: View {
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
             } else {
-                Button("Start Using macMender") { appModel.completeOnboarding() }
+                Button("Start Using \(appName)") { appModel.completeOnboarding() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }
@@ -328,21 +354,21 @@ enum OnboardingStep: Int, CaseIterable, Identifiable {
         return .welcome
     }
 
-    var title: String {
+    func title(appName: String) -> String {
         switch self {
-        case .welcome: "Welcome to macMender"
+        case .welcome: "Welcome to \(appName)"
         case .features: "Choose Your Features"
         case .permissions: "Allow Access"
         case .finish: "You're All Set"
         }
     }
 
-    var subtitle: String {
+    func subtitle(appName: String) -> String {
         switch self {
         case .welcome: "Small improvements that make a Mac feel like yours. Setup takes about a minute."
         case .features: "Everything is optional. Start with what sounds useful."
-        case .permissions: "macMender needs your permission before it can see windows or respond to shortcuts."
-        case .finish: "macMender is running. It lives in the menu bar."
+        case .permissions: "\(appName) needs your permission before it can see windows or respond to shortcuts."
+        case .finish: "\(appName) is running. It lives in the menu bar."
         }
     }
 

@@ -10,7 +10,7 @@ struct MacMenderApp: App {
     @State private var statusItemController = MacMenderStatusItemController()
 
     var body: some Scene {
-        WindowGroup("macMender", id: "preferences") {
+        WindowGroup(AppIdentity.displayName, id: "preferences") {
             PreferencesWindow(appModel: appModel)
                 .frame(minWidth: 860, minHeight: 600)
                 .onAppear {
@@ -43,7 +43,7 @@ struct MacMenderApp: App {
                 .keyboardShortcut(",", modifiers: .command)
             }
 
-            CommandMenu("macMender") {
+            CommandMenu(AppIdentity.displayName) {
                 Button("Quick Controls") {
                     statusItemController.showPopover()
                 }
@@ -115,9 +115,8 @@ private enum MacMenderLaunchBehavior {
             return .default
         }
 
-        let folderName = (Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true) ? "macMender-Dev" : "macMender"
         let configURL = supportDirectory
-            .appendingPathComponent(folderName, isDirectory: true)
+            .appendingPathComponent(AppIdentity.supportFolderName, isDirectory: true)
             .appendingPathComponent("config.json")
 
         guard let data = try? Data(contentsOf: configURL),

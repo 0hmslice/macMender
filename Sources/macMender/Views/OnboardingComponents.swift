@@ -4,6 +4,7 @@ import SwiftUI
 struct PermissionDragToAddGuide: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var animateArrow = false
+    private var appName: String { AppIdentity.displayName }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -42,7 +43,7 @@ struct PermissionDragToAddGuide: View {
             arrow
             PrivacyListMockup()
         }
-        .frame(maxWidth: .infinity, minHeight: 146, alignment: .center)
+        .frame(maxWidth: .infinity, minHeight: 158, alignment: .center)
     }
 
     private var arrow: some View {
@@ -57,14 +58,15 @@ struct PermissionDragToAddGuide: View {
 
     private var instructions: some View {
         VStack(alignment: .leading, spacing: MacMenderSpacing.small) {
-            NumberedInstruction(number: 1, title: "Open the right Privacy & Security pane from macMender.")
-            NumberedInstruction(number: 2, title: "Look for macMender in the permission list.")
-            NumberedInstruction(number: 3, title: "If macMender is not listed, use the + button or drag the app in if macOS allows it.")
-            NumberedInstruction(number: 4, title: "Turn the toggle on, then return here and recheck.")
-            Text("If macOS asks you to reopen macMender, reopen it and continue setup from this step.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            NumberedInstruction(number: 1, title: "Open the right Privacy & Security pane from \(appName).")
+            NumberedInstruction(number: 2, title: "Look for \(appName) in the permission list.")
+            NumberedInstruction(number: 3, title: "If \(appName) is not listed, click + and select it, or drag the tile into the list.")
+            NumberedInstruction(number: 4, title: "Turn the toggle on — \(appName) detects it automatically.")
+            Button("Reveal \(appName) in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+            }
+            .controlSize(.small)
+            .padding(.top, 2)
         }
     }
 }
@@ -72,6 +74,10 @@ struct PermissionDragToAddGuide: View {
 private struct DraggableAppTile: View {
     private var appURL: URL {
         Bundle.main.bundleURL
+    }
+
+    private var appName: String {
+        AppIdentity.displayName
     }
 
     private var appIcon: NSImage {
@@ -85,13 +91,17 @@ private struct DraggableAppTile: View {
                 .frame(width: 58, height: 58)
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
 
-            Text("macMender")
+            Text(appName)
                 .font(.headline)
-            Text("Drag if macOS allows it")
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Text("Drag into System Settings")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
-        .frame(width: 166, height: 142)
+        .padding(.horizontal, 8)
+        .frame(width: 166, height: 146)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: MacMenderRadius.content, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: MacMenderRadius.content, style: .continuous)
@@ -102,21 +112,23 @@ private struct DraggableAppTile: View {
             NSItemProvider(object: appURL as NSURL)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("macMender app, draggable into the macOS permission list")
+        .accessibilityLabel("\(appName) app, draggable into the macOS permission list")
         .accessibilityHint("Drag this app into Privacy & Security if macOS allows it")
     }
 }
 
 private struct PrivacyListMockup: View {
+    private var appName: String { AppIdentity.displayName }
+
     var body: some View {
         VStack(alignment: .leading, spacing: MacMenderSpacing.small) {
             Text("Privacy & Security")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             PrivacyMockRow(title: "Finder", enabled: true)
-            PrivacyMockRow(title: "macMender", enabled: false, highlighted: true)
+            PrivacyMockRow(title: appName, enabled: false, highlighted: true)
             PrivacyMockRow(title: "Other App", enabled: true)
-            Text("Add macMender here")
+            Text("Add \(appName) here")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
                 .padding(.top, 2)
@@ -129,7 +141,7 @@ private struct PrivacyListMockup: View {
                 .stroke(Color.accentColor.opacity(0.24), lineWidth: 1)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Example Privacy and Security list with macMender highlighted")
+        .accessibilityLabel("Example Privacy and Security list with \(appName) highlighted")
     }
 }
 
@@ -145,6 +157,8 @@ private struct PrivacyMockRow: View {
                 .frame(width: 18, height: 18)
             Text(title)
                 .font(.caption)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Spacer()
             Capsule()
                 .fill(enabled ? Color.green.opacity(0.75) : .secondary.opacity(0.25))

@@ -294,7 +294,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func focusPreferencesWindow() -> Bool {
         activateApp()
-        if let window = NSApp.windows.first(where: { $0.title == "macMender" || $0.identifier?.rawValue.contains("preferences") == true }) {
+        if let window = NSApp.windows.first(where: { $0.title == AppIdentity.displayName || $0.title == "macMender" || $0.identifier?.rawValue.contains("preferences") == true }) {
             window.level = .normal
             window.isReleasedWhenClosed = false
             window.makeKeyAndOrderFront(nil)
@@ -380,9 +380,6 @@ final class AppModel: ObservableObject {
             keepAwake.stop()
             windowSwitcher.cancel()
             dockPreview.stop()
-        }
-
-        if store.config.safeModeEnabled {
             launcher.stop()
             clipboard.stop()
         } else {
@@ -461,7 +458,7 @@ final class AppModel: ObservableObject {
     }
 
     private func keepPreferencesWindowFrontIfVisible() {
-        guard let window = NSApp.windows.first(where: { $0.title == "macMender" || $0.identifier?.rawValue.contains("preferences") == true }),
+        guard let window = NSApp.windows.first(where: { $0.title == AppIdentity.displayName || $0.title == "macMender" || $0.identifier?.rawValue.contains("preferences") == true }),
               window.isVisible else {
             return
         }
@@ -549,7 +546,7 @@ final class AppModel: ObservableObject {
         NotificationCenter.default.publisher(for: NSApplication.didFinishLaunchingNotification)
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    guard let self, !self.store.config.safeModeEnabled else { return }
+                    guard let self, !self.store.config.safeModeEnabled, self.store.config.hasCompletedOnboarding else { return }
                     self.launcher.start()
                     self.clipboard.start()
                 }
