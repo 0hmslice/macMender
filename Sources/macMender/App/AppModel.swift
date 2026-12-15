@@ -27,6 +27,9 @@ final class AppModel: ObservableObject {
     let dockHover: DockHoverService
     let dockPreview: DockPreviewController
     let multitouchMiddleClick: MultitouchMiddleClickService
+    let globalHotkeys: GlobalHotkeyService
+    let launcher: LauncherService
+    let clipboard: ClipboardHistoryService
     let keepAwake = KeepAwakeService()
 
     private var cancellables = Set<AnyCancellable>()
@@ -45,7 +48,10 @@ final class AppModel: ObservableObject {
         windowSwitcher: WindowSwitcherService = WindowSwitcherService(),
         dockHover: DockHoverService = DockHoverService(),
         dockPreview: DockPreviewController = DockPreviewController(),
-        multitouchMiddleClick: MultitouchMiddleClickService = MultitouchMiddleClickService()
+        multitouchMiddleClick: MultitouchMiddleClickService = MultitouchMiddleClickService(),
+        globalHotkeys: GlobalHotkeyService = GlobalHotkeyService(),
+        launcher: LauncherService? = nil,
+        clipboard: ClipboardHistoryService? = nil
     ) {
         self.store = store
         self.permissions = permissions
@@ -59,6 +65,9 @@ final class AppModel: ObservableObject {
         self.dockPreview = dockPreview
         WindowDiscoveryEngine.configureAccessibilityTimeout()
         self.multitouchMiddleClick = multitouchMiddleClick
+        self.globalHotkeys = globalHotkeys
+        self.launcher = launcher ?? LauncherService(permissions: permissions, hotkey: globalHotkeys)
+        self.clipboard = clipboard ?? ClipboardHistoryService(hotkey: globalHotkeys, permissions: permissions)
         bindChildChanges()
         wireRuntimeHandlers()
         observeLifecycle()
@@ -373,6 +382,14 @@ final class AppModel: ObservableObject {
             dockPreview.stop()
         }
 
+        if store.config.safeModeEnabled {
+            launcher.stop()
+            clipboard.stop()
+        } else {
+            launcher.start()
+            clipboard.start()
+        }
+
         systemEvents.update(
             profile: activeProfile,
             safeModeEnabled: runtimePaused,
@@ -465,6 +482,8 @@ final class AppModel: ObservableObject {
             windowSwitcher.objectWillChange.eraseToAnyPublisher(),
             dockHover.objectWillChange.eraseToAnyPublisher(),
             multitouchMiddleClick.objectWillChange.eraseToAnyPublisher(),
+            launcher.objectWillChange.eraseToAnyPublisher(),
+            clipboard.objectWillChange.eraseToAnyPublisher(),
             keepAwake.objectWillChange.eraseToAnyPublisher()
         ]
         .forEach { publisher in
@@ -513,12 +532,22 @@ final class AppModel: ObservableObject {
     }
 
     private func observeLifecycle() {
+        NotificationCenter.default.publisher(for: NSApplication.didFinishLaunchingNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.store.config.safeModeEnabled else { return }
+                    self.launcher.start()
+                    self.clipboard.start()
+                }
+            }.store(in: &cancellables)
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
             .sink { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.store.save()
                     self?.keepAwake.stop()
                     self?.systemEvents.stop()
+                    self?.launcher.stop()
+                    self?.clipboard.stop()
                 }
             }.store(in: &cancellables)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
@@ -530,6 +559,8 @@ final class AppModel: ObservableObject {
                     self?.dockHover.stop()
                     self?.dockPreview.stop()
                     self?.multitouchMiddleClick.stop()
+                    self?.launcher.stop()
+                    self?.clipboard.stop()
                 }
             }.store(in: &cancellables)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)

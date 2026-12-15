@@ -1,0 +1,281 @@
+import AppKit
+import ApplicationServices
+import Foundation
+import os
+
+struct SnappedWindowContext: Equatable, Sendable {
+    let appName: String
+    let processIdentifier: pid_t
+    let windowID: CGWindowID?
+    let action: WindowSnapAction
+    let screenVisibleFrame: CGRect
+}
+
+enum WindowSnapResult: Equatable, Sendable {
+    case snapped(SnappedWindowContext)
+    case restored(appName: String)
+    case permissionRequired
+    case noActiveWindow
+    case failed(String)
+}
+
+@MainActor
+final class WindowSnapperService {
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.ryan.macMender", category: "WindowSnapper")
+    private var previousAXFrames: [String: CGRect] = [:]
+    private var previousFrameOrder: [String] = []
+    private let maxSavedFrames = 32
+
+    var isAccessibilityTrusted: Bool {
+        AXIsProcessTrusted()
+    }
+
+    /// Prompts the user to grant macOS Accessibility access if not already trusted.
+    @discardableResult
+    func ensureAccessibilityPermission(prompt: Bool) -> Bool {
+        if AXIsProcessTrusted() {
+            return true
+        }
+        if prompt {
+            let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+        }
+        return AXIsProcessTrusted()
+    }
+
+    /// Converts an AppKit screen-space rect (bottom-left origin of primary display, Y up)
+    /// into Accessibility/CoreGraphics global display coordinates (top-left origin of primary display, Y down).
+    nonisolated static func appKitToAccessibilityRect(_ appKitRect: CGRect, primaryScreenMaxY: CGFloat) -> CGRect {
+        CGRect(
+            x: appKitRect.origin.x,
+            y: primaryScreenMaxY - appKitRect.maxY,
+            width: appKitRect.width,
+            height: appKitRect.height
+        )
+    }
+
+    /// Converts an Accessibility/CoreGraphics rect (top-left origin of primary display, Y down)
+    /// into AppKit screen coordinates (bottom-left origin of primary display, Y up).
+    nonisolated static func accessibilityToAppKitRect(_ axRect: CGRect, primaryScreenMaxY: CGFloat) -> CGRect {
+        CGRect(
+            x: axRect.origin.x,
+            y: primaryScreenMaxY - axRect.maxY,
+            width: axRect.width,
+            height: axRect.height
+        )
+    }
+
+    /// Snaps the focused window of the specified application (or the current frontmost non-macMender app).
+    func snap(_ action: WindowSnapAction, targetApplication: NSRunningApplication? = nil) -> WindowSnapResult {
+        guard AXIsProcessTrusted() else {
+            return .permissionRequired
+        }
+
+        guard let app = resolveTargetApp(targetApplication) else {
+            return .noActiveWindow
+        }
+
+        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        guard let windowElement = focusedWindow(for: appElement) else {
+            return .noActiveWindow
+        }
+
+        guard let primaryScreen = NSScreen.screens.first else {
+            return .failed("No active display detected")
+        }
+        let primaryMaxY = primaryScreen.frame.maxY
+
+        let currentAXRect = currentWindowRect(of: windowElement)
+        let windowID = PrivateWindowAPI.windowID(of: windowElement)
+        let frameKey = savedFrameKey(pid: app.processIdentifier, windowID: windowID)
+        if let currentAXRect, previousAXFrames[frameKey] == nil {
+            rememberFrame(currentAXRect, forKey: frameKey)
+        }
+
+        let targetScreen = screen(forAXRect: currentAXRect, primaryScreenMaxY: primaryMaxY) ?? NSScreen.main ?? primaryScreen
+        let targetAppKitRect = action.targetAppKitFrame(
+            in: targetScreen.visibleFrame,
+            currentWindowSize: currentAXRect?.size
+        )
+        let targetAXRect = Self.appKitToAccessibilityRect(targetAppKitRect, primaryScreenMaxY: primaryMaxY)
+
+        let didApply = apply(frame: targetAXRect, to: windowElement, appElement: appElement)
+        let appName = app.localizedName ?? "Active Window"
+        if didApply {
+            logger.debug("Snapped \(appName, privacy: .private) to \(action.rawValue, privacy: .public)")
+            return .snapped(SnappedWindowContext(
+                appName: appName,
+                processIdentifier: app.processIdentifier,
+                windowID: windowID,
+                action: action,
+                screenVisibleFrame: targetScreen.visibleFrame
+            ))
+        } else {
+            return .failed("Unable to resize \(appName)")
+        }
+    }
+
+    /// Restores the window's pre-snap frame if saved; otherwise centers it cleanly on screen.
+    func restoreOrCenter(targetApplication: NSRunningApplication? = nil) -> WindowSnapResult {
+        guard AXIsProcessTrusted() else {
+            return .permissionRequired
+        }
+
+        guard let app = resolveTargetApp(targetApplication) else {
+            return .noActiveWindow
+        }
+
+        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        guard let windowElement = focusedWindow(for: appElement) else {
+            return .noActiveWindow
+        }
+
+        let windowID = PrivateWindowAPI.windowID(of: windowElement)
+        let frameKey = savedFrameKey(pid: app.processIdentifier, windowID: windowID)
+        if let savedAXRect = previousAXFrames.removeValue(forKey: frameKey) {
+            previousFrameOrder.removeAll { $0 == frameKey }
+            if apply(frame: savedAXRect, to: windowElement, appElement: appElement) {
+                return .restored(appName: app.localizedName ?? "Active Window")
+            }
+        }
+
+        return snap(.center, targetApplication: app)
+    }
+
+    /// Snaps a specific WindowSummary (chosen in Snap Assist) into the given half on a specific screen visibleFrame.
+    @discardableResult
+    func snapWindow(_ window: WindowSummary, to action: WindowSnapAction, in visibleFrame: CGRect) -> Bool {
+        guard AXIsProcessTrusted(),
+              let primaryScreen = NSScreen.screens.first,
+              let windowElement = WindowDiscoveryEngine.resolveElement(for: window) else {
+            return false
+        }
+
+        if WindowDiscoveryEngine.boolAttribute(kAXMinimizedAttribute, from: windowElement) {
+            AXUIElementSetAttributeValue(windowElement, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        }
+
+        let appElement = AXUIElementCreateApplication(window.processIdentifier)
+        let currentAXRect = currentWindowRect(of: windowElement)
+        let frameKey = savedFrameKey(pid: window.processIdentifier, windowID: window.windowID)
+        if let currentAXRect, previousAXFrames[frameKey] == nil {
+            rememberFrame(currentAXRect, forKey: frameKey)
+        }
+
+        let targetAppKitRect = action.targetAppKitFrame(in: visibleFrame, currentWindowSize: currentAXRect?.size)
+        let targetAXRect = Self.appKitToAccessibilityRect(targetAppKitRect, primaryScreenMaxY: primaryScreen.frame.maxY)
+        return apply(frame: targetAXRect, to: windowElement, appElement: appElement)
+    }
+
+    private func resolveTargetApp(_ targetApplication: NSRunningApplication?) -> NSRunningApplication? {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        if let targetApplication, targetApplication.processIdentifier != ownPID, !targetApplication.isTerminated {
+            return targetApplication
+        }
+        if let frontmost = NSWorkspace.shared.frontmostApplication, frontmost.processIdentifier != ownPID {
+            return frontmost
+        }
+        return nil
+    }
+
+    private func savedFrameKey(pid: pid_t, windowID: CGWindowID?) -> String {
+        "\(pid):\(windowID.map(String.init) ?? "focused")"
+    }
+
+    private func rememberFrame(_ frame: CGRect, forKey key: String) {
+        previousAXFrames[key] = frame
+        previousFrameOrder.removeAll { $0 == key }
+        previousFrameOrder.append(key)
+        while previousFrameOrder.count > maxSavedFrames, let evicted = previousFrameOrder.first {
+            previousFrameOrder.removeFirst()
+            previousAXFrames.removeValue(forKey: evicted)
+        }
+    }
+
+    private func focusedWindow(for appElement: AXUIElement) -> AXUIElement? {
+        for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+            var value: CFTypeRef?
+            let result = AXUIElementCopyAttributeValue(appElement, attribute as CFString, &value)
+            if result == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
+                return (value as! AXUIElement)
+            }
+        }
+
+        var windowsValue: CFTypeRef?
+        if AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsValue) == .success,
+           let windows = windowsValue as? [AXUIElement] {
+            return windows.first
+        }
+
+        return nil
+    }
+
+    private func currentWindowRect(of windowElement: AXUIElement) -> CGRect? {
+        var positionValue: CFTypeRef?
+        var sizeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(windowElement, kAXPositionAttribute as CFString, &positionValue) == .success,
+              AXUIElementCopyAttributeValue(windowElement, kAXSizeAttribute as CFString, &sizeValue) == .success,
+              let positionValue,
+              let sizeValue,
+              CFGetTypeID(positionValue) == AXValueGetTypeID(),
+              CFGetTypeID(sizeValue) == AXValueGetTypeID() else {
+            return nil
+        }
+
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(sizeValue as! AXValue, .cgSize, &size) else {
+            return nil
+        }
+        return CGRect(origin: origin, size: size)
+    }
+
+    private func screen(forAXRect axRect: CGRect?, primaryScreenMaxY: CGFloat) -> NSScreen? {
+        guard let axRect else { return nil }
+        let appKitRect = Self.accessibilityToAppKitRect(axRect, primaryScreenMaxY: primaryScreenMaxY)
+
+        var bestScreen: NSScreen?
+        var bestArea: CGFloat = 0
+        for screen in NSScreen.screens {
+            let intersection = screen.frame.intersection(appKitRect)
+            if !intersection.isNull {
+                let area = intersection.width * intersection.height
+                if area > bestArea {
+                    bestArea = area
+                    bestScreen = screen
+                }
+            }
+        }
+        return bestScreen
+    }
+
+    private func apply(frame: CGRect, to windowElement: AXUIElement, appElement: AXUIElement) -> Bool {
+        let enhancedUIKey = "AXEnhancedUserInterface" as CFString
+        var enhancedUIValue: CFTypeRef?
+        let hadEnhancedUI = AXUIElementCopyAttributeValue(appElement, enhancedUIKey, &enhancedUIValue) == .success
+            && (enhancedUIValue as? Bool) == true
+        if hadEnhancedUI {
+            AXUIElementSetAttributeValue(appElement, enhancedUIKey, kCFBooleanFalse)
+        }
+        defer {
+            if hadEnhancedUI {
+                AXUIElementSetAttributeValue(appElement, enhancedUIKey, kCFBooleanTrue)
+            }
+        }
+
+        var targetOrigin = frame.origin
+        var targetSize = frame.size
+        guard let posVal = AXValueCreate(.cgPoint, &targetOrigin),
+              let sizeVal = AXValueCreate(.cgSize, &targetSize) else {
+            return false
+        }
+
+        // Setting size, then position, then size again avoids cross-display clamping artifacts.
+        let firstSize = AXUIElementSetAttributeValue(windowElement, kAXSizeAttribute as CFString, sizeVal)
+        let position = AXUIElementSetAttributeValue(windowElement, kAXPositionAttribute as CFString, posVal)
+        let secondSize = AXUIElementSetAttributeValue(windowElement, kAXSizeAttribute as CFString, sizeVal)
+
+        return position == .success || firstSize == .success || secondSize == .success
+    }
+}

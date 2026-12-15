@@ -2,6 +2,8 @@ import Foundation
 
 enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     case overview
+    case launcher
+    case clipboard
     case dockPreviews
     case windowSwitcher
     case dockSettings
@@ -35,7 +37,7 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     var group: Group {
         switch self {
         case .overview: .start
-        case .dockPreviews, .windowSwitcher, .dockSettings, .input, .keepAwake, .menuBarSpacing: .features
+        case .launcher, .clipboard, .dockPreviews, .windowSwitcher, .dockSettings, .input, .keepAwake, .menuBarSpacing: .features
         case .general, .profiles, .privacy, .advanced: .app
         }
     }
@@ -43,6 +45,8 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     var title: String {
         switch self {
         case .overview: "Overview"
+        case .launcher: "Launcher & Snapper"
+        case .clipboard: "Clipboard History"
         case .dockPreviews: "Dock Previews"
         case .windowSwitcher: "Window Switcher"
         case .dockSettings: "Dock"
@@ -60,6 +64,8 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     var subtitle: String {
         switch self {
         case .overview: "What macMender is doing right now, and the quickest way to change it."
+        case .launcher: "Launch apps, run quick math, and snap windows with Snap Assist from anywhere without stealing focus."
+        case .clipboard: "Keep a lightweight local history of copied text and links, ready to paste from a floating popover."
         case .dockPreviews: "Rest the pointer on a Dock icon to see that app's windows, then switch, close, or arrange them."
         case .windowSwitcher: "Switch between individual windows from the keyboard, not just between apps."
         case .dockSettings: "Set the Dock's size, position, and hiding, then apply the changes when you are ready."
@@ -76,6 +82,8 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     var symbolName: String {
         switch self {
         case .overview: "rectangle.grid.2x2"
+        case .launcher: "magnifyingglass"
+        case .clipboard: "doc.on.clipboard"
         case .dockPreviews: "dock.arrow.up.rectangle"
         case .windowSwitcher: "rectangle.on.rectangle"
         case .dockSettings: "dock.rectangle"
@@ -92,6 +100,8 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     var searchTerms: String {
         switch self {
         case .overview: "status dashboard running helpers"
+        case .launcher: "launcher spotlight search apps window snap assist half quarter maximize center hotkey shortcut"
+        case .clipboard: "clipboard history paste win+v copy pin recent text links"
         case .dockPreviews: "dock preview hover thumbnail peek close minimize exclude animation live header"
         case .windowSwitcher: "window switcher option alt tab shortcut thumbnail grid strip spaces"
         case .dockSettings: "dock size magnification position auto-hide autohide recent apps indicators"

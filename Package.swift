@@ -21,7 +21,8 @@ let package = Package(
             ],
             linkerSettings: [
                 .unsafeFlags(["-F/System/Library/PrivateFrameworks"]),
-                .linkedFramework("MultitouchSupport")
+                .linkedFramework("MultitouchSupport"),
+                .linkedFramework("Carbon")
             ]
         ),
         .systemLibrary(

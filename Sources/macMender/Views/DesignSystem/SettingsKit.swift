@@ -10,6 +10,8 @@ extension SettingsSection {
     var tint: Color {
         switch self {
         case .overview: .blue
+        case .launcher: .mint
+        case .clipboard: .teal
         case .dockPreviews: .indigo
         case .windowSwitcher: .purple
         case .dockSettings: .cyan

@@ -49,6 +49,14 @@ struct MacMenderApp: App {
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
 
+                Button("Quick Launcher") {
+                    appModel.launcher.toggle()
+                }
+
+                Button("Clipboard History") {
+                    appModel.clipboard.toggle()
+                }
+
                 Divider()
 
                 Button(appModel.store.config.safeModeEnabled ? "Resume macMender" : "Pause macMender") {

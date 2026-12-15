@@ -1,0 +1,417 @@
+import AppKit
+import Carbon
+import Combine
+import SwiftUI
+
+@MainActor
+final class LauncherService: ObservableObject {
+    @Published var query: String = "" {
+        didSet {
+            updateResults()
+        }
+    }
+    @Published var isEnabled: Bool = true {
+        didSet {
+            UserDefaults.standard.set(isEnabled, forKey: Self.enabledDefaultsKey)
+            syncHotkeys()
+        }
+    }
+    @Published var shortcutPreset: LauncherShortcutPreset {
+        didSet {
+            UserDefaults.standard.set(shortcutPreset.rawValue, forKey: Self.shortcutDefaultsKey)
+            syncHotkeys()
+        }
+    }
+    @Published var directSnapHotkeysEnabled: Bool = true {
+        didSet {
+            UserDefaults.standard.set(directSnapHotkeysEnabled, forKey: Self.directSnapDefaultsKey)
+            syncHotkeys()
+        }
+    }
+    @Published var snapAssistEnabled: Bool = true {
+        didSet {
+            UserDefaults.standard.set(snapAssistEnabled, forKey: Self.snapAssistDefaultsKey)
+            if !snapAssistEnabled {
+                snapAssist.dismiss()
+            }
+        }
+    }
+    @Published private(set) var results: [LauncherItem] = []
+    @Published private(set) var selectedIndex: Int = 0
+    @Published private(set) var isShowing: Bool = false
+    @Published private(set) var statusMessage: String?
+    @Published private(set) var needsAccessibilityPermission: Bool = false
+    @Published private(set) var focusRequestID: Int = 0
+    @Published private(set) var isHotkeyRegistered: Bool = false
+    @Published private(set) var areSnapHotkeysRegistered: Bool = false
+
+    let appCatalog: AppCatalogService
+    let snapAssist: SnapAssistService
+    private let hotkey: GlobalHotkeyService
+    private let snapper: WindowSnapperService
+    private let permissions: PermissionService
+
+    private var isRuntimeActive: Bool = false
+    private var panel: LauncherPanel?
+    private var localKeyMonitor: Any?
+    private var resignKeyObserver: Any?
+    private var targetApplication: NSRunningApplication?
+    private var usageCounts: [String: Int]
+    private var cancellables = Set<AnyCancellable>()
+
+    private static let launcherHotkeyID: UInt32 = 1
+    private static let snapLeftHotkeyID: UInt32 = 10
+    private static let snapRightHotkeyID: UInt32 = 11
+    private static let snapUpHotkeyID: UInt32 = 12
+    private static let snapDownHotkeyID: UInt32 = 13
+
+    private static let panelWidth: CGFloat = 640
+    private static let panelHeight: CGFloat = 468
+    private static let enabledDefaultsKey = "macMender.launcher.enabled"
+    private static let shortcutDefaultsKey = "macMender.launcher.shortcutPreset"
+    private static let directSnapDefaultsKey = "macMender.launcher.directSnapHotkeysEnabled"
+    private static let snapAssistDefaultsKey = "macMender.launcher.snapAssistEnabled"
+    private static let usageDefaultsKey = "macMender.launcher.usageCounts"
+
+    init(
+        permissions: PermissionService,
+        hotkey: GlobalHotkeyService,
+        appCatalog: AppCatalogService = AppCatalogService(),
+        snapper: WindowSnapperService = WindowSnapperService(),
+        windowCatalog: any WindowCatalogProviding = WindowCatalogService()
+    ) {
+        self.permissions = permissions
+        self.hotkey = hotkey
+        self.appCatalog = appCatalog
+        self.snapper = snapper
+        self.snapAssist = SnapAssistService(catalog: windowCatalog, snapper: snapper)
+
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: Self.enabledDefaultsKey) != nil {
+            self.isEnabled = defaults.bool(forKey: Self.enabledDefaultsKey)
+        }
+        if defaults.object(forKey: Self.directSnapDefaultsKey) != nil {
+            self.directSnapHotkeysEnabled = defaults.bool(forKey: Self.directSnapDefaultsKey)
+        }
+        if defaults.object(forKey: Self.snapAssistDefaultsKey) != nil {
+            self.snapAssistEnabled = defaults.bool(forKey: Self.snapAssistDefaultsKey)
+        }
+        self.shortcutPreset = defaults.string(forKey: Self.shortcutDefaultsKey)
+            .flatMap(LauncherShortcutPreset.init(rawValue:)) ?? .controlShiftSpace
+        self.usageCounts = defaults.dictionary(forKey: Self.usageDefaultsKey) as? [String: Int] ?? [:]
+
+        appCatalog.$apps
+            .sink { [weak self] _ in
+                self?.updateResults()
+            }
+            .store(in: &cancellables)
+
+        updateResults()
+    }
+
+    var selectedItem: LauncherItem? {
+        guard results.indices.contains(selectedIndex) else { return nil }
+        return results[selectedIndex]
+    }
+
+    func start() {
+        isRuntimeActive = true
+        appCatalog.refresh()
+        syncHotkeys()
+    }
+
+    func stop() {
+        isRuntimeActive = false
+        dismiss()
+        snapAssist.dismiss()
+        unregisterAllLauncherHotkeys()
+    }
+
+    func rescanApps() {
+        appCatalog.refresh()
+    }
+
+    func toggle() {
+        if isShowing {
+            dismiss()
+        } else {
+            show()
+        }
+    }
+
+    func show() {
+        snapAssist.dismiss()
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        if let frontmost = NSWorkspace.shared.frontmostApplication, frontmost.processIdentifier != ownPID {
+            targetApplication = frontmost
+        }
+
+        needsAccessibilityPermission = !snapper.isAccessibilityTrusted
+        statusMessage = nil
+        query = ""
+        updateResults()
+        appCatalog.refresh()
+
+        let panel = ensurePanel()
+        positionPanel(panel)
+        isShowing = true
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        focusRequestID &+= 1
+        installLocalKeyMonitor()
+    }
+
+    func dismiss() {
+        removeLocalKeyMonitor()
+        isShowing = false
+        panel?.orderOut(nil)
+    }
+
+    func moveSelection(delta: Int) {
+        guard !results.isEmpty else { return }
+        selectedIndex = (selectedIndex + delta + results.count) % results.count
+    }
+
+    func select(index: Int) {
+        guard results.indices.contains(index) else { return }
+        selectedIndex = index
+    }
+
+    func executeSelected() {
+        guard let item = selectedItem else { return }
+        execute(item)
+    }
+
+    func execute(_ item: LauncherItem) {
+        switch item {
+        case .calculation(_, let result):
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(result, forType: .string)
+            dismiss()
+        case .snap(let action):
+            let result = snapper.snap(action, targetApplication: targetApplication)
+            switch result {
+            case .snapped(let context):
+                recordUsage(for: item)
+                needsAccessibilityPermission = false
+                statusMessage = nil
+                dismiss()
+                if snapAssistEnabled, action == .leftHalf || action == .rightHalf {
+                    snapAssist.present(after: context)
+                }
+            case .restored:
+                dismiss()
+            case .permissionRequired:
+                needsAccessibilityPermission = true
+                statusMessage = "Accessibility permission is required to snap windows."
+                requestAccessibilityPermission()
+            case .noActiveWindow:
+                statusMessage = "No active window available to snap."
+            case .failed(let reason):
+                statusMessage = reason
+            }
+        case .app(let app):
+            recordUsage(for: item)
+            dismiss()
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            NSWorkspace.shared.openApplication(at: app.url, configuration: config)
+        }
+    }
+
+    func triggerDirectSnap(_ action: WindowSnapAction) {
+        dismiss()
+        let result = snapper.snap(action)
+        switch result {
+        case .snapped(let context):
+            if snapAssistEnabled, action == .leftHalf || action == .rightHalf {
+                snapAssist.present(after: context)
+            } else {
+                snapAssist.dismiss()
+            }
+        case .permissionRequired:
+            permissions.requestAccessibility()
+        case .restored, .noActiveWindow, .failed:
+            break
+        }
+    }
+
+    func triggerDirectRestoreOrCenter() {
+        dismiss()
+        snapAssist.dismiss()
+        if case .permissionRequired = snapper.restoreOrCenter() {
+            permissions.requestAccessibility()
+        }
+    }
+
+    func requestAccessibilityPermission() {
+        permissions.requestAccessibility()
+        needsAccessibilityPermission = !snapper.isAccessibilityTrusted
+    }
+
+    func openAccessibilitySettings() {
+        permissions.openAccessibilitySettings()
+    }
+
+    private func syncHotkeys() {
+        guard isRuntimeActive else {
+            unregisterAllLauncherHotkeys()
+            return
+        }
+
+        if isEnabled {
+            isHotkeyRegistered = hotkey.register(
+                id: Self.launcherHotkeyID,
+                keyCode: shortcutPreset.keyCode,
+                modifiers: shortcutPreset.carbonModifiers
+            ) { [weak self] in
+                self?.toggle()
+            }
+        } else {
+            hotkey.unregister(id: Self.launcherHotkeyID)
+            isHotkeyRegistered = false
+        }
+
+        if directSnapHotkeysEnabled {
+            let mods = UInt32(controlKey | optionKey)
+            let leftOK = hotkey.register(id: Self.snapLeftHotkeyID, keyCode: UInt32(kVK_LeftArrow), modifiers: mods) { [weak self] in
+                self?.triggerDirectSnap(.leftHalf)
+            }
+            let rightOK = hotkey.register(id: Self.snapRightHotkeyID, keyCode: UInt32(kVK_RightArrow), modifiers: mods) { [weak self] in
+                self?.triggerDirectSnap(.rightHalf)
+            }
+            let upOK = hotkey.register(id: Self.snapUpHotkeyID, keyCode: UInt32(kVK_UpArrow), modifiers: mods) { [weak self] in
+                self?.triggerDirectSnap(.maximize)
+            }
+            let downOK = hotkey.register(id: Self.snapDownHotkeyID, keyCode: UInt32(kVK_DownArrow), modifiers: mods) { [weak self] in
+                self?.triggerDirectRestoreOrCenter()
+            }
+            areSnapHotkeysRegistered = leftOK && rightOK && upOK && downOK
+        } else {
+            unregisterSnapHotkeys()
+        }
+    }
+
+    private func unregisterSnapHotkeys() {
+        hotkey.unregister(id: Self.snapLeftHotkeyID)
+        hotkey.unregister(id: Self.snapRightHotkeyID)
+        hotkey.unregister(id: Self.snapUpHotkeyID)
+        hotkey.unregister(id: Self.snapDownHotkeyID)
+        areSnapHotkeysRegistered = false
+    }
+
+    private func unregisterAllLauncherHotkeys() {
+        hotkey.unregister(id: Self.launcherHotkeyID)
+        isHotkeyRegistered = false
+        unregisterSnapHotkeys()
+    }
+
+    private func recordUsage(for item: LauncherItem) {
+        usageCounts[item.id, default: 0] += 1
+        UserDefaults.standard.set(usageCounts, forKey: Self.usageDefaultsKey)
+    }
+
+    private func updateResults() {
+        results = LauncherSearchEngine.filter(
+            query: query,
+            apps: appCatalog.apps,
+            usageCounts: usageCounts
+        )
+        if results.isEmpty {
+            selectedIndex = 0
+        } else if selectedIndex >= results.count {
+            selectedIndex = 0
+        }
+    }
+
+    private func ensurePanel() -> LauncherPanel {
+        if let panel {
+            return panel
+        }
+
+        let panel = LauncherPanel(
+            contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: Self.panelHeight),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.isMovableByWindowBackground = false
+
+        let rootView = LauncherPanelView(service: self)
+            .padding(24)
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.frame = panel.contentView?.bounds ?? NSRect(x: 0, y: 0, width: Self.panelWidth, height: Self.panelHeight)
+        hostingView.autoresizingMask = [.width, .height]
+        panel.contentView = hostingView
+
+        resignKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isShowing else { return }
+                self.dismiss()
+            }
+        }
+
+        self.panel = panel
+        return panel
+    }
+
+    private func positionPanel(_ panel: NSPanel) {
+        let pointer = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main ?? NSScreen.screens.first
+        guard let visible = screen?.visibleFrame else { return }
+
+        let size = panel.frame.size
+        let x = (visible.midX - size.width / 2).rounded()
+        let y = (visible.minY + visible.height * 0.62 - size.height / 2).rounded()
+        let clampedY = max(visible.minY + 16, min(y, visible.maxY - size.height - 16))
+        panel.setFrameOrigin(CGPoint(x: x, y: clampedY))
+    }
+
+    private func installLocalKeyMonitor() {
+        removeLocalKeyMonitor()
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.isShowing else { return event }
+            switch event.keyCode {
+            case 126: // Up arrow
+                self.moveSelection(delta: -1)
+                return nil
+            case 125: // Down arrow
+                self.moveSelection(delta: 1)
+                return nil
+            case 36, 76: // Return / Enter
+                self.executeSelected()
+                return nil
+            case 53: // Escape
+                self.dismiss()
+                return nil
+            default:
+                return event
+            }
+        }
+    }
+
+    private func removeLocalKeyMonitor() {
+        if let localKeyMonitor {
+            NSEvent.removeMonitor(localKeyMonitor)
+            self.localKeyMonitor = nil
+        }
+    }
+}
+
+/// Borderless non-activating panel that can still become key so the search field
+/// receives keyboard input without stealing focus from the frontmost application.
+private final class LauncherPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
