@@ -191,7 +191,7 @@ struct ControlPanelDetailCard: View {
     private var sound: some View {
         if let volume = monitor.sound.volume {
             ControlPanelLevel(
-                title: "Volume", value: Binding(get: { monitor.sound.isMuted ? 0 : volume }, set: monitor.setVolume),
+                title: "Volume", value: Binding(get: { monitor.sound.isMuted ? 0 : volume }, set: { monitor.setVolume($0) }),
                 minimumSymbol: monitor.sound.isSilent ? "speaker.slash.fill" : "speaker.fill", maximumSymbol: "speaker.wave.3.fill",
                 minimumAction: .init(title: monitor.sound.isMuted ? "Unmute" : "Mute", perform: monitor.toggleMute)
             )

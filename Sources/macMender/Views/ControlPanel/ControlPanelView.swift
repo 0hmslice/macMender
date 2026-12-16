@@ -20,7 +20,7 @@ struct ControlPanelView: View {
         Group {
             if isEditing {
                 ControlPanelEditor(
-                    items: Binding(get: { items }, set: save),
+                    items: Binding(get: { items }, set: { save($0) }),
                     available: ControlPanelControl.allCases.filter(isAvailable),
                     glass: glass, done: { animate { isEditing = false } }
                 ) { item in
@@ -97,14 +97,14 @@ struct ControlPanelView: View {
         case .display:
             ControlPanelSlider(
                 title: item.control.title,
-                value: Binding(get: { controls.brightness ?? 0 }, set: controls.setBrightness),
+                value: Binding(get: { controls.brightness ?? 0 }, set: { controls.setBrightness($0) }),
                 minimumSymbol: "sun.min.fill", maximumSymbol: "sun.max.fill"
             )
         case .sound:
             ControlPanelSlider(
                 title: item.control.title,
                 value: monitor.sound.volume.map { volume in
-                    Binding(get: { monitor.sound.isMuted ? 0 : volume }, set: monitor.setVolume)
+                    Binding(get: { monitor.sound.isMuted ? 0 : volume }, set: { monitor.setVolume($0) })
                 },
                 unavailableText: "Set the volume on \(monitor.sound.currentOutput?.name ?? "this device")",
                 minimumSymbol: monitor.sound.isSilent ? "speaker.slash.fill" : "speaker.fill",
