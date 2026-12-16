@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="Sources/macMender/Resources/Brand/MacMenderAppIcon.png" width="112" alt="macMender icon">
+  <img src="Sources/macMender/Resources/Brand/MacMenderAppIcon.png" width="120" alt="macMender icon">
 </p>
 <h1 align="center">macMender</h1>
-<p align="center"><strong>Small improvements. A Mac that feels like yours.</strong></p>
 <p align="center">
-  Dock window previews · Window switching · Better scrolling · Trackpad middle click · Keep Awake
+  <strong>The window tools your Mac should have come with.</strong><br>
+  Live Dock previews, a real window switcher, a launcher, and snapping, in one small app.
 </p>
 <p align="center">
   <a href="https://github.com/0hmslice/macMender/releases/latest"><img src="https://img.shields.io/github/v/release/0hmslice/macMender?label=download&color=2f6fed" alt="Latest release"></a>
@@ -15,145 +15,225 @@
 </p>
 <p align="center">
   <a href="https://github.com/0hmslice/macMender/releases/latest"><strong>Download</strong></a> ·
-  <a href="#get-started">Get started</a> ·
-  <a href="#what-it-does">Features</a> ·
-  <a href="#at-your-fingertips">Shortcuts</a> ·
-  <a href="#build-it">Build it</a> ·
-  <a href="https://github.com/0hmslice/macMender/issues">Report an issue</a>
+  <a href="#install">Install</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#shortcuts">Shortcuts</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#questions">Questions</a> ·
+  <a href="#build-from-source">Build</a>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/v0.21.0/dock-preview-dark.png">
-    <img src=".github/assets/v0.21.0/dock-preview-light.png" alt="A Dock preview showing four TextEdit windows, with close, minimize, and full screen buttons on the one under the pointer and Hide and Quit in the header">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/v0.22.0/dock-preview-dark.png">
+    <img src=".github/assets/v0.22.0/dock-preview-light.png" alt="A Dock preview showing three TextEdit windows, with close, minimize, and full screen buttons on the one under the pointer and Hide and Quit in the header">
   </picture>
 </p>
 
-<p align="center">Free, open source, and local. No accounts, no analytics, no subscriptions.</p>
+<p align="center">Free and open source. No account, no analytics, no subscription.</p>
 
 > [!NOTE]
-> **New in v0.21.0.** The window switcher has the same look as Dock previews, with arrow keys and one-key close and minimize. [Download it](https://github.com/0hmslice/macMender/releases/tag/v0.21.0) or read [what changed](https://github.com/0hmslice/macMender/releases/tag/v0.21.0).
+> **New in v0.22.0:** a launcher, window snapping, clipboard history, and a Liquid Glass slider. It also fixes window previews that stopped loading on macOS 27.3 with many windows open. [See what changed](https://github.com/0hmslice/macMender/releases/tag/v0.22.0)
 
-## What it does
+## Features
 
-| | |
-| :-- | :-- |
-| **[Dock previews](#dock-previews)** | Hover a Dock icon to see every window that app has open, then switch, close, peek, or arrange. |
-| **[Window switcher](#window-switcher-and-scrolling)** | **⌥ Tab** between individual windows, not just apps. |
-| **[Better scrolling](#window-switcher-and-scrolling)** | Smooth a wheel mouse, and scroll a mouse and a trackpad in different directions. |
-| **Middle click** | Three-finger tap on the trackpad to open links in new tabs and close tabs. |
-| **Keep Awake** | Stop your Mac sleeping for 15 minutes to 2 hours, or until you say so. |
-| **[Quick controls](#quick-controls-and-setup)** | Turn any of it on or off from the menu bar. |
+### See every window from the Dock
 
-## Dock previews
+Rest the pointer on a Dock icon to see all of that app's windows, live, including minimized ones and those on other Spaces.
 
-Rest the pointer on a Dock icon and macMender shows that app's windows, live.
+- **Act without switching.** Close, minimize, or go full screen from the preview. Hide or quit the app from its header.
+- **Peek first.** Rest on a preview to see that window at full size, in place.
+- **Arrange.** Right-click a preview to send the window to half the screen, the center, or the next display.
+- **Drop into the right window.** Drag a file onto a Dock icon, then rest on a preview to bring that window forward.
 
-| | |
-| :-- | :-- |
-| **Every window** | Windows that are minimized, hidden, full screen, or on another Space appear alongside the ones in front of you. Minimized-window tiles in the Dock get a preview too. |
-| **Act from the preview** | Click to bring one window forward. Use the red, yellow, and green buttons to close, minimize, or go full screen, or middle-click to close. Hide or quit the app from the header. |
-| **Peek** | Rest on a preview to see that window at full size, in place, before you commit to switching. |
-| **Arrange** | Right-click a preview for Left Half, Right Half, Fill Screen, Center, or Move to Next Display. |
-| **Drag and drop** | Drag a file onto a Dock icon, then rest it on a preview to bring that window forward and drop into it. |
-| **Keyboard** | With the pointer over a preview: arrow keys select, Return opens, **⌘ W** closes, Escape dismisses. |
-| **Yours to tune** | Preview size, timing, titles, buttons, and a list of apps that should never show previews. |
+### Switch windows, not just apps
 
 <p align="center">
-  <img src=".github/assets/v0.21.0/dock-previews.jpg" width="820" alt="The Dock Previews settings page: a switch, status, preview size, and timing sliders">
+  <img src=".github/assets/v0.22.0/switcher.png" width="720" alt="The window switcher: four windows as cards on a glass panel, the selected one outlined, with close and minimize buttons">
 </p>
 
-## Window switcher and scrolling
+Hold **⌥** and press **Tab** to see every open window, then release to switch. Press **W** to close the selected window or **M** to minimize it without leaving the switcher.
 
-<p align="center">
-  <img src=".github/assets/v0.21.0/switcher.png" width="820" alt="The window switcher: four windows as cards on a glass panel, the selected one outlined, with close and minimize buttons">
-</p>
-
-Hold **⌥** and press Tab to see every window as a card. Keep pressing Tab or use the arrow keys to move, press **W** to close the selected window or **M** to minimize it, and release ⌥ to switch.
+### Open anything, paste anything
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src=".github/assets/v0.21.0/window-switcher.jpg" alt="Window Switcher settings with shortcut, layout, and thumbnail size"><br><strong>Switch windows, not just apps</strong><br>Hold <strong>⌥</strong> and press Tab to move through windows with thumbnails, including ones on other Spaces. Add Shift to go backwards.</td>
-    <td width="50%" valign="top"><img src=".github/assets/v0.21.0/mouse-trackpad.jpg" alt="Mouse and Trackpad settings with smoothing sliders and a response preview"><br><strong>Scrolling, your way</strong><br>Give a wheel mouse the glide of a trackpad, reverse direction per device, and set exceptions for individual apps.</td>
+    <td width="58%" valign="top"><img src=".github/assets/v0.22.0/launcher.png" alt="The launcher showing window commands that match the word half"></td>
+    <td width="42%" valign="top"><img src=".github/assets/v0.22.0/clipboard.png" alt="The clipboard panel with recent and pinned entries"></td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>Launcher</strong> · ⌃ ⇧ Space<br>Type part of an app's name or its initials. Sums, web addresses, and window commands work too. Prefer ⌘ Space? Settings show you how to swap it with Spotlight.</td>
+    <td valign="top"><strong>Clipboard history</strong> · ⌃ ⇧ V<br>Search and paste the last 40 things you copied, and pin the ones you reuse. Off until you turn it on.</td>
   </tr>
 </table>
 
-## Settings that make sense
+### Snap windows into place
 
-One window, one layout, and a page for each feature. The Overview shows what is running and lets you switch features on and off without hunting for them. On macOS 26 and later it uses Apple's Liquid Glass, with a frosted sidebar that shows what is behind the window.
+| Press | The window in front |
+| :-- | :-- |
+| **⌃ ⌥ ←** or **⌃ ⌥ →** | Fills the left or right half. Snap Assist then offers your other windows for the other side. |
+| **⌃ ⌥ ↑** | Fills the screen |
+| **⌃ ⌥ ↓** | Goes back to where it was |
 
-<p align="center">
-  <img src=".github/assets/v0.21.0/overview.jpg" width="820" alt="The Overview page: each feature with its status and a switch">
-</p>
+The launcher adds quarters, top and bottom halves, and center.
 
-## Quick controls and setup
+### Control it from the menu bar
 
 <table>
   <tr>
-    <td width="42%" valign="top"><img src=".github/assets/v0.21.0/quick-controls.png" alt="The menu bar dropdown: tiles for Dock Previews, Window Switcher, Three-Finger Tap and Reverse Wheel, with Keep Awake and Pause"><br><strong>Everything one click away</strong><br>Click the menu bar icon to turn features on and off, start Keep Awake, or pause macMender.</td>
-    <td width="58%" valign="top"><img src=".github/assets/v0.21.0/onboarding.jpg" alt="The setup screen for choosing which features to turn on"><br><strong>Set up in a minute</strong><br>Pick the features you want, allow access, and you are done.</td>
+    <td width="44%" valign="top"><img src=".github/assets/v0.22.0/quick-controls.png" alt="The menu bar dropdown: Launcher and Clipboard, four feature switches, buttons that arrange a window, and Keep Awake"></td>
+    <td width="56%" valign="top"><img src=".github/assets/v0.22.0/overview.jpg" alt="The Overview page: each feature with its status and a switch"></td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>One click away</strong><br>Open the launcher or clipboard, switch features on and off, arrange the window in front, or keep your Mac awake.</td>
+    <td valign="top"><strong>Settings that make sense</strong><br>One page for each feature, built with Apple's Liquid Glass.</td>
   </tr>
 </table>
+
+### Choose your glass
+
+<p align="center">
+  <img src=".github/assets/v0.22.0/liquid-glass.jpg" alt="The menu bar dropdown over the same colourful background three times, with clear, half tinted, and fully tinted Liquid Glass">
+</p>
+<p align="center"><em>Clear, half tinted, and fully tinted</em></p>
+
+This is Apple's own Liquid Glass, with a slider just for macMender. Let more of your desktop through or make the panels easier to read, and the sidebar, previews, switcher, launcher, clipboard, and dropdown all follow. It matches your macOS setting until you move it. The slider needs macOS 27.
+
+### And the small things
+
+- **Better scrolling.** Give a wheel mouse the glide of a trackpad. Scroll each in its own direction, with exceptions for individual apps.
+- **Middle click.** Tap the trackpad with three fingers to open links in new tabs and close tabs.
+- **Keep Awake.** Stop your Mac sleeping for 15 minutes to 2 hours, or until you say so.
+- **Profiles.** Keep different setups and switch between them.
+
+<details>
+<summary><strong>More screenshots</strong></summary>
+<br>
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/v0.22.0/dock-previews.jpg" alt="Dock Previews settings with preview size and timing sliders"></td>
+    <td width="50%"><img src=".github/assets/v0.22.0/window-switcher.jpg" alt="Window Switcher settings with shortcut, layout, and thumbnail size"></td>
+  </tr>
+  <tr>
+    <td><img src=".github/assets/v0.22.0/mouse-trackpad.jpg" alt="Mouse and Trackpad settings with smoothing sliders and a response preview"></td>
+    <td><img src=".github/assets/v0.22.0/general.jpg" alt="General settings with the Liquid Glass slider and a live sample"></td>
+  </tr>
+  <tr>
+    <td><img src=".github/assets/v0.22.0/onboarding.jpg" alt="The setup screen for choosing which features to turn on"></td>
+    <td></td>
+  </tr>
+</table>
+</details>
+
+## Install
+
+You need **an Apple silicon Mac with macOS 26 or newer**.
+
+1. Download the ZIP from [the latest release](https://github.com/0hmslice/macMender/releases/latest) and unzip it.
+2. Move **macMender.app** to **Applications** and open it.
+3. Pick the features you want and allow access when asked.
+
+> [!IMPORTANT]
+> macMender is signed but **not notarized by Apple**, so macOS may block it the first time. If it does, open **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+To update, quit macMender and replace the app in Applications. Your settings are kept.
+
+## Shortcuts
+
+| Action | Default |
+| :-- | :-- |
+| Next or previous window | **⌥ Tab** / **⌥ ⇧ Tab** |
+| Launcher | **⌃ ⇧ Space**, then **⌘ 1–9** to open a result |
+| Clipboard history | **⌃ ⇧ V** |
+| Snap left, right, or full | **⌃ ⌥ ←** / **→** / **↑** |
+| Put the window back | **⌃ ⌥ ↓** |
+| Middle click | Three-finger tap |
+
+The launcher, clipboard, and snapping shortcuts can be recorded again in Settings, and the switcher offers a choice of four.
+
+<details>
+<summary><strong>Keys inside previews and the switcher</strong></summary>
+
+| Where | Keys |
+| :-- | :-- |
+| Window switcher | Arrow keys move, **W** closes, **M** minimizes, release **⌥** to switch, **Esc** cancels |
+| Dock preview | Arrow keys select, **Return** opens, **⌘ W** or a middle-click closes, **Esc** dismisses |
+| Snap Assist | Arrow keys select, **Return** places the window, any other key dismisses |
+
+</details>
+
+## Privacy
+
+Everything stays on your Mac. macMender has no account and no analytics.
+
+| Permission | What it is for |
+| :-- | :-- |
+| **Accessibility**<br>(**System & App Protection Override** from macOS 27.3) | Switching and snapping windows, adjusting scrolling, and pasting from clipboard history |
+| **Screen Recording** (optional) | Pictures of your windows in previews and the switcher. Without it you see app icons. |
+
+Clipboard history is off until you turn it on. It is kept in a file only your Mac account can open and skips copies that password managers mark as private. **The file is not encrypted**, so clear anything sensitive you copy.
 
 ## Light on your Mac
 
-macMender does nothing until you use it. Measured on an Apple silicon MacBook Air running macOS 27.2:
+macMender waits until you use it. Measured on a MacBook Air with M2:
 
-| Situation | CPU |
-| :-- | --: |
-| Running in the background | 0% |
-| Pointer moving anywhere on screen | 0% |
-| Settings window open | under 0.1% |
-| A live Dock preview open | about 2% |
+| Situation | CPU | macOS |
+| :-- | --: | :-- |
+| In the background, or while the pointer moves | 0% | 27.2 |
+| Settings open | under 0.1% | 27.3 |
+| A live Dock preview open | about 2% | 27.2 |
 
-The app is about 5 MB and uses roughly 60 MB of memory.
+The app takes about 5 MB on disk and around 100 MB of memory with Settings open.
 
-## Get started
+## Questions
 
-**Requirements:** Apple silicon · macOS 26 or newer.
+<details>
+<summary><strong>Why does macOS ask about screen access again?</strong></summary>
+<br>
+macOS asks from time to time whether an app may keep reading the screen directly. macMender needs this for window pictures. Choose <strong>Allow</strong> to keep them; everything else works either way.
+</details>
 
-The preview is signed with an Apple Development certificate and **is not notarized**. macOS may require explicit approval when opening it.
+<details>
+<summary><strong>A shortcut does nothing, or two apps react to it</strong></summary>
+<br>
+Another app is probably using the same keys. Record a different shortcut under Launcher & Snapping or Clipboard History. Snapping shortcuts turn off while VoiceOver is on, because VoiceOver uses the same keys.
+</details>
 
-1. Download the ZIP from [Releases](https://github.com/0hmslice/macMender/releases/latest), unzip it, and move **macMender.app** to **Applications**.
-2. Open macMender and follow onboarding. If macOS blocks the download, review **System Settings → Privacy & Security → Open Anyway**.
-3. Enable the features you want. Open **Privacy** in macMender to review permissions.
+<details>
+<summary><strong>Previews show icons instead of windows</strong></summary>
+<br>
+Allow Screen Recording under Privacy in macMender, then quit and reopen it.
+</details>
 
-macMender lives in the menu bar. Opening it again from Spotlight or Finder while it is running shows its settings.
+<details>
+<summary><strong>Scrolling feels wrong in one app</strong></summary>
+<br>
+Add the app under Mouse & Trackpad → App Exceptions and let it scroll the way macOS does.
+</details>
 
-| Permission | Why it is used |
-| :-- | :-- |
-| **Accessibility** | Global shortcuts, input adjustments, Dock detection, and window actions. |
-| **Screen Recording — optional** | Local window thumbnails. Without it, previews and the switcher show app icons instead. |
+<details>
+<summary><strong>Can it change the spacing of menu bar icons?</strong></summary>
+<br>
+Only partly on macOS 27. It can adjust its own icon and some other apps, but Apple's Wi-Fi, sound, battery, Control Center, and clock did not move in our tests on 27.0 and 27.2.1. See the <a href="docs/UPGRADE.md#menu-bar-spacing-current-evidence">test results</a>.
+</details>
 
-Settings stay in `~/Library/Application Support/macMender/`. Use **Advanced → Backup** to export or import them. Three-finger tap and Dock previews rely on private macOS interfaces that may change with OS updates; previews fall back to public APIs when one is missing.
+<details>
+<summary><strong>How do I back up my settings?</strong></summary>
+<br>
+Use Advanced → Backup to export or import them. Launcher, snapping, and clipboard settings are not included yet.
+</details>
 
-## At your fingertips
+<details>
+<summary><strong>How do I pause or remove it?</strong></summary>
+<br>
+Choose Pause in the menu bar dropdown to stop everything at once. To remove it, quit macMender and move it to the Trash. Its settings are in <code>~/Library/Application Support/macMender/</code>.
+</details>
 
-| Action | Default control |
-| :-- | :-- |
-| Next / previous window | **⌥ Tab** / **⌥ ⇧ Tab**; release Option to select, Escape to cancel |
-| In the switcher | Arrow keys move, **W** closes the selected window, **M** minimizes it |
-| Quick controls | Click the menu bar icon; **⌘ ⇧ M** while macMender is active |
-| Dock preview | Hover a Dock icon; click a window to bring it forward |
-| Close from a preview | Red button, or middle-click the preview; Hide and Quit are in the preview's header |
-| Arrange from a preview | Right-click a preview: Left Half, Right Half, Fill Screen, Center, Move to Next Display |
-| Drop onto a window | Drag a file over a Dock icon, then rest it on a preview to bring that window forward |
-| Peek at a window | Rest the pointer on a preview to see that window at full size |
-| Preview keys | With the pointer over a preview: arrow keys select, Return opens, **⌘ W** closes, Escape dismisses |
-| Middle click | Three-finger trackpad tap |
-| Pause everything | **Pause macMender** in quick controls or in Advanced |
+Something else? [Open an issue](https://github.com/0hmslice/macMender/issues) with your macOS version, macMender version, and the steps that cause it.
 
-Keep Awake ends when stopped, when its timer expires, on sleep, when macMender is paused, or when it quits. It does not override closed-lid sleep.
+## Build from source
 
-## Menu bar spacing
-
-**Limited on macOS 27.** macMender adjusts its own icon and saves spacing preferences for compatible apps. Our tests on macOS 27.0 (September 2026) and 27.2.1 (November 2026) found **no movement of Apple’s Wi-Fi, sound, battery, Control Center, or clock items**, even with the reported MenuBarAgent restart method. Other apps may need relaunch; full system-wide control is not promised.
-
-Use **Menu Bar Spacing → Apply** to try it; **Use macOS Default** removes the overrides. Read the [dated findings and limitations](docs/UPGRADE.md#menu-bar-spacing-current-evidence) before relying on it.
-
-## Build it
-
-Install Xcode 26 or newer (macOS 26 SDK, Swift 6.2+), then:
+You need Xcode 26 or newer.
 
 ```sh
 git clone https://github.com/0hmslice/macMender.git
@@ -162,25 +242,16 @@ swift test
 ./script/build_and_run.sh
 ```
 
-The script creates and opens `dist/build.noindex/macMender.app` (the `.noindex` folder keeps development builds out of Spotlight). For an optimized bundle without launching:
+| Option | Result |
+| :-- | :-- |
+| `BUILD_CONFIGURATION=release` | An optimized build |
+| `BUILD_VARIANT=dev` | **macMender Dev**, with its own settings and permissions, so it can run beside the released app |
+| `--build-only` | Builds without opening the app |
 
-```sh
-BUILD_CONFIGURATION=release ./script/build_and_run.sh --build-only
-```
-
-The package declares macOS 14 as its compilation minimum; that is not a claim of full feature testing on older systems. See the [upgrade notes](docs/UPGRADE.md) for architecture, comparison research, and validation scope.
-
-<details>
-<summary><strong>Something not working?</strong></summary>
-
-- **Input or shortcuts:** check Accessibility permission, then quit and reopen macMender. Pause similar utilities while troubleshooting conflicting rules.
-- **Missing thumbnails:** grant Screen Recording, or use the switcher without thumbnails.
-- **Unexpected scrolling in one app:** add it under Mouse & Trackpad → App Exceptions and choose to scroll the way macOS does.
-- **Need to undo a setup:** pause macMender immediately; restore exported settings from Advanced. Menu bar spacing has its own Use macOS Default button.
-- **Reporting a bug:** include your macOS version, macMender version, and steps to reproduce. Review diagnostic exports before sharing them.
-
-</details>
+Builds go to `dist/build.noindex/`. macMender uses some private macOS interfaces for previews, trackpad taps, locking the screen, and the glass slider, so a macOS update can affect them. The [engineering notes](docs/UPGRADE.md) cover the design, research, and testing.
 
 ---
 
-[MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Upgrade notes](docs/UPGRADE.md)
+<p align="center">
+  <a href="LICENSE">MIT license</a> · <a href="THIRD_PARTY_NOTICES.md">Third-party notices</a> · <a href="https://github.com/0hmslice/macMender/releases">All releases</a>
+</p>
