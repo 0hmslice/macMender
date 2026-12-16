@@ -8,7 +8,7 @@ final class MacMenderStatusItemController: NSObject {
     private static let statusItemImageSize = MacMenderStatusIcon.size
 
     private var statusItem: NSStatusItem?
-    private var popover: NSPopover?
+    private let presenter = ControlPanelPresenter(width: MenuBarPopover.width, accessibilityLabel: "Quick Controls")
     private weak var appModel: AppModel?
     private var openPreferences: (() -> Void)?
     private var cancellables = Set<AnyCancellable>()
@@ -34,7 +34,6 @@ final class MacMenderStatusItemController: NSObject {
         if shouldRebind {
             bindSpacingUpdates(from: appModel)
         }
-        rebuildPopover()
     }
 
     func frameInScreen() -> CGRect? {
@@ -42,19 +41,25 @@ final class MacMenderStatusItemController: NSObject {
     }
 
     @objc private func togglePopover() {
-        guard statusItem?.button != nil else { return }
-        if popover?.isShown == true {
-            popover?.performClose(nil)
-        } else {
-            showPopover()
-        }
+        presentQuickControls(toggle: true)
     }
 
     func showPopover() {
-        guard let button = statusItem?.button else { return }
-        rebuildPopover()
-        popover?.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        popover?.contentViewController?.view.window?.makeKey()
+        presentQuickControls(toggle: false)
+    }
+
+    private func presentQuickControls(toggle: Bool) {
+        guard let appModel, let window = statusItem?.button?.window else { return }
+        let content = MenuBarPopover(
+            appModel: appModel,
+            openSettingsAction: { [weak self] in self?.openPreferences?() },
+            closeAction: { [weak self] in self?.presenter.close() }
+        )
+        if toggle {
+            presenter.toggle(content, below: window.frame, on: window.screen)
+        } else {
+            presenter.show(content, below: window.frame, on: window.screen)
+        }
     }
 
     private func updateIcon() {
@@ -110,24 +115,6 @@ final class MacMenderStatusItemController: NSObject {
                 self?.updateStatusItemLength()
             }
             .store(in: &cancellables)
-    }
-
-    private func rebuildPopover() {
-        guard let appModel else { return }
-        let popover = popover ?? NSPopover()
-        popover.behavior = .transient
-        popover.animates = true
-        let controller = NSHostingController(
-            rootView: MenuBarPopover(
-                appModel: appModel,
-                openSettingsAction: { [weak self] in self?.openPreferences?() },
-                closeAction: { [weak self] in self?.popover?.performClose(nil) }
-            )
-        )
-        // The popover takes its height from its content, so larger text is never clipped.
-        controller.sizingOptions = [.preferredContentSize]
-        popover.contentViewController = controller
-        self.popover = popover
     }
 
     private func migrateLegacyHardLeftPositionIfNeeded(autosaveName: String) {

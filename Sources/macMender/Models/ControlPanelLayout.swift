@@ -58,7 +58,8 @@ struct ControlPanelLayout: Equatable {
     static let width = CGFloat(columns) * (cell + gap) - gap
 
     private(set) var frames: [ControlPanelControl: CGRect] = [:]
-    private(set) var height: CGFloat = 0
+    private(set) var rowCount = 0
+    var height: CGFloat { max(0, CGFloat(rowCount) * (Self.cell + Self.gap) - Self.gap) }
 
     init(_ items: [ControlPanelItem]) {
         var freeColumns: [Set<Int>] = []
@@ -80,7 +81,7 @@ struct ControlPanelLayout: Equatable {
                 row += 1
             }
         }
-        height = max(0, CGFloat(freeColumns.count) * (Self.cell + Self.gap) - Self.gap)
+        rowCount = freeColumns.count
     }
 
     /// The order that puts `control` as near as possible to where it is being dragged.

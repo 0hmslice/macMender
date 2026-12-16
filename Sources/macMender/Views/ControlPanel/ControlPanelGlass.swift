@@ -70,3 +70,37 @@ enum ControlPanelGlow: Double {
     case secondaryText = 0.53
     case track = 0.08
 }
+
+private extension EnvironmentValues {
+    @Entry var controlPanelRevealed = true
+}
+
+/// Keep the entrance state above detail and editing views so navigating back never replays it.
+struct ControlPanelEntrance: ViewModifier {
+    let anchor: UnitPoint
+    @State private var revealed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.controlPanelRevealed, revealed || reduceMotion)
+            .scaleEffect(revealed || reduceMotion ? 1 : 0.64, anchor: anchor)
+            .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.14), value: revealed)
+            .onAppear { revealed = true }
+    }
+}
+
+struct ControlPanelRowEntrance: ViewModifier {
+    let row: Int
+    @Environment(\.controlPanelRevealed) private var revealed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(x: revealed ? 1 : 0.94, y: revealed ? 1 : 0.75, anchor: .top)
+            .offset(y: revealed ? 0 : -14 - CGFloat(row) * 5)
+            .opacity(revealed ? 1 : 0)
+            .animation(reduceMotion ? nil : .spring(duration: 0.38, bounce: 0.24)
+                .delay(Double(row) * 0.023), value: revealed)
+    }
+}

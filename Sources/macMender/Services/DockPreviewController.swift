@@ -1086,7 +1086,7 @@ extension DockPreviewController {
             if environment["MACMENDER_SNAPSHOT_POPOVER"] != nil, let showPopover {
                 showPopover()
                 try? await Task.sleep(for: .milliseconds(900))
-                if let window = NSApp.windows.first(where: { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }),
+                if let window = NSApp.windows.first(where: { $0.isVisible && $0.accessibilityLabel() == "Quick Controls" }),
                    let image = await Self.debugScreenshot(of: window),
                    let destination = CGImageDestinationCreateWithURL(directory.appendingPathComponent("popover.png") as CFURL, "public.png" as CFString, 1, nil) {
                     CGImageDestinationAddImage(destination, image, nil)
