@@ -22,9 +22,9 @@ import Testing
 
 @Test func onboardingStepsRunInOrderAndStopAtEachEnd() {
     #expect(OnboardingStep.welcome.previous == nil)
-    #expect(OnboardingStep.welcome.next == .features)
-    #expect(OnboardingStep.features.next == .permissions)
-    #expect(OnboardingStep.permissions.next == .finish)
+    let steps = Array(sequence(first: OnboardingStep.welcome, next: \.next))
+    #expect(steps == OnboardingStep.allCases)
+    #expect(steps.last == .finish)
     #expect(OnboardingStep.finish.next == nil)
     #expect(OnboardingStep.finish.previous == .permissions)
 }

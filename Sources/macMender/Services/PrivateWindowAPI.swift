@@ -28,14 +28,7 @@ enum PrivateWindowAPI {
 
     private static func resolve<T>(_ names: String..., as type: T.Type) -> T? {
         // SkyLight is already loaded by AppKit; opening it again only guarantees symbol visibility.
-        _ = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
-        let defaultHandle = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
-        for name in names {
-            if let pointer = dlsym(defaultHandle, name) {
-                return unsafeBitCast(pointer, to: type)
-            }
-        }
-        return nil
+        PrivateSymbol.resolve(names, framework: "SkyLight", as: type)
     }
 
     private static let mainConnection = resolve("CGSMainConnectionID", "SLSMainConnectionID", as: MainConnectionFn.self)
@@ -49,10 +42,7 @@ enum PrivateWindowAPI {
     private static let axCreateWithRemoteToken = resolve("_AXUIElementCreateWithRemoteToken", as: AXCreateWithRemoteTokenFn.self)
 
     private typealias LockScreenFn = @convention(c) () -> Int32
-    private static let lockScreenImmediately: LockScreenFn? = {
-        _ = dlopen("/System/Library/PrivateFrameworks/login.framework/login", RTLD_LAZY)
-        return resolve("SACLockScreenImmediate", as: LockScreenFn.self)
-    }()
+    private static let lockScreenImmediately = PrivateSymbol.resolve("SACLockScreenImmediate", framework: "login", as: LockScreenFn.self)
 
     static var canLockScreen: Bool { lockScreenImmediately != nil }
 

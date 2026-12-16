@@ -5,6 +5,8 @@ import Foundation
 @MainActor
 final class AppModel: ObservableObject {
     @Published var selectedSection: SettingsSection = .overview
+    /// Shows the welcome tour again, without resetting anything.
+    @Published var isShowingTour = false
     @Published private(set) var isRefreshingStatus = false
     @Published private(set) var lastStatusRefresh: Date?
     #if DEBUG
@@ -21,6 +23,7 @@ final class AppModel: ObservableObject {
     let dock: DockPreferencesService
     let loginItems: LoginItemService
     let menuBarSpacing: MenuBarSpacingService
+    let appIconSpacing = AppIconSpacingService()
     let diagnostics: DiagnosticsService
     let systemEvents: SystemEventService
     let windowSwitcher: WindowSwitcherService
@@ -197,6 +200,12 @@ final class AppModel: ObservableObject {
         store.save()
     }
 
+    func setStatusIcons(_ settings: StatusIconSettings) {
+        guard settings != store.config.appBehavior.statusIcons else { return }
+        store.config.appBehavior.statusIcons = settings
+        store.save()
+    }
+
     func setHideDockIcon(_ isHidden: Bool) {
         store.config.appBehavior.hideDockIcon = isHidden
         store.save()
@@ -240,6 +249,8 @@ final class AppModel: ObservableObject {
     }
 
     func completeOnboarding() {
+        isShowingTour = false
+        guard !store.config.hasCompletedOnboarding else { return }
         store.completeOnboarding()
         selectedSection = .overview
         updateRuntime()

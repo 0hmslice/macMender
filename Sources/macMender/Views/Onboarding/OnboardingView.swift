@@ -1,35 +1,29 @@
 import AppKit
 import SwiftUI
 
-/// First-run setup: what macMender does, which features to turn on, and the permissions they need.
+/// The first-run tour: what macMender does, a page at a time, with the switches for what each page
+/// shows, then the permissions those features need.
 struct OnboardingView: View {
     @ObservedObject var appModel: AppModel
     @State private var step = OnboardingStep.initial
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let maximumContentWidth: CGFloat = 640
+    private static let contentWidth: CGFloat = 680
     private var appName: String { AppIdentity.displayName }
+    /// Seen again from General settings, when there is nothing left to set up.
+    private var isRevisiting: Bool { appModel.store.config.hasCompletedOnboarding }
 
     var body: some View {
         VStack(spacing: 0) {
-            GeometryReader { proxy in
-                Form {
-                    Section {
-                        header
-                    }
-                    stepContent
-                }
-                .formStyle(.grouped)
-                .scrollContentBackground(.hidden)
-                .contentMargins(.horizontal, max(0, (proxy.size.width - Self.maximumContentWidth) / 2), for: .scrollContent)
-            }
-
-            Divider()
+            page
+                .id(step)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 10)))
             footer
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             appModel.permissions.refresh()
-            updatePollingForStep(step)
+            updatePolling(for: step)
         }
         .onDisappear {
             appModel.permissions.stopOnboardingPermissionPolling()
@@ -37,119 +31,129 @@ struct OnboardingView: View {
         }
         .onChange(of: step) { _, newStep in
             appModel.permissions.refresh()
-            updatePollingForStep(newStep)
-            if newStep != .permissions {
-                PermissionCoPilotController.shared.dismiss()
-            }
+            updatePolling(for: newStep)
+            if newStep != .permissions { PermissionCoPilotController.shared.dismiss() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             appModel.permissions.refresh()
         }
     }
 
-    private func updatePollingForStep(_ currentStep: OnboardingStep) {
-        if currentStep == .permissions {
+    private func show(_ newStep: OnboardingStep) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { step = newStep }
+    }
+
+    private func updatePolling(for step: OnboardingStep) {
+        if step == .permissions {
             appModel.permissions.startOnboardingPermissionPolling()
         } else {
             appModel.permissions.stopOnboardingPermissionPolling()
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 18) {
-            Image(nsImage: MacMenderBrandAssets.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 76, height: 76)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
+    // MARK: Page
+
+    private var page: some View {
+        VStack(spacing: 0) {
+            if step.hasStage {
+                OnboardingStage(
+                    step: step,
+                    settings: appModel.store.config.appBehavior.statusIcons,
+                    launcherShortcut: appModel.launcher.launcherShortcut.displaySymbol
+                )
+                    .frame(maxWidth: Self.contentWidth)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+            }
+            VStack(spacing: 6) {
                 Text(step.title(appName: appName))
-                    .font(.title.weight(.semibold))
+                    .font(.system(size: 28, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                 Text(step.subtitle(appName: appName))
-                    .font(.body)
+                    .font(.title3)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 560)
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+
+            GeometryReader { proxy in
+                Form { stepContent }
+                    .formStyle(.grouped)
+                    .scrollContentBackground(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .contentMargins(.horizontal, max(0, (proxy.size.width - Self.contentWidth) / 2), for: .scrollContent)
+            }
         }
-        .padding(.vertical, 6)
     }
 
     @ViewBuilder
     private var stepContent: some View {
         switch step {
         case .welcome: welcomeStep
-        case .features: featuresStep
+        case .windows: windowsStep
+        case .menuBar: menuBarStep
+        case .keyboard: keyboardStep
+        case .input: inputStep
         case .permissions: permissionsStep
         case .finish: finishStep
         }
     }
 
-    // MARK: Steps
-
-    @ViewBuilder
     private var welcomeStep: some View {
         Section {
-            SettingsRow(
-                title: "Dock Previews",
-                detail: "Rest the pointer on a Dock icon to see that app's windows, then switch, close, or arrange them.",
-                systemImage: SettingsSection.dockPreviews.symbolName,
-                tint: SettingsSection.dockPreviews.tint
-            ) { EmptyView() }
-            SettingsRow(
-                title: "Window Switcher",
-                detail: "Press ⌥ Tab to move between individual windows, not just apps.",
-                systemImage: SettingsSection.windowSwitcher.symbolName,
-                tint: SettingsSection.windowSwitcher.tint
-            ) { EmptyView() }
-            SettingsRow(
-                title: "Launcher & Window Snapping",
-                detail: "Open apps, do quick sums, and place windows side by side from the keyboard.",
-                systemImage: SettingsSection.launcher.symbolName,
-                tint: SettingsSection.launcher.tint
-            ) { EmptyView() }
-            SettingsRow(
-                title: "Clipboard History",
-                detail: "Find something you copied earlier and paste it again.",
-                systemImage: SettingsSection.clipboard.symbolName,
-                tint: SettingsSection.clipboard.tint
-            ) { EmptyView() }
-            SettingsRow(
-                title: "Mouse & Trackpad",
-                detail: "Smooth the mouse wheel, set scroll direction for each device, and middle-click with a three-finger tap.",
-                systemImage: SettingsSection.input.symbolName,
-                tint: SettingsSection.input.tint
-            ) { EmptyView() }
-            SettingsRow(
-                title: "Keep Awake",
-                detail: "Stop your Mac sleeping while something long finishes.",
-                systemImage: SettingsSection.keepAwake.symbolName,
-                tint: SettingsSection.keepAwake.tint
-            ) { EmptyView() }
-        } header: {
-            Text("What You Get")
-        } footer: {
-            SettingsFooter("Free and local. No account, no analytics, and nothing leaves this Mac.")
+            point("Everything is optional", "Each page shows one idea, with a switch to turn it on.", "switch.2", .blue)
+            point("Nothing leaves this Mac", "Free and open source, with no account and no analytics.", "lock.fill", .green)
+            point("Light on your Mac", "Features that are off do not run at all.", "leaf.fill", .mint)
         }
     }
 
-    @ViewBuilder
-    private var featuresStep: some View {
+    private var windowsStep: some View {
         Section {
             SettingsToggle(
                 "Dock Previews",
-                detail: "Show an app's windows when you hover its Dock icon.",
+                detail: "Rest the pointer on a Dock icon to see its windows. Click one to switch, or close it right there.",
                 isOn: appModel.profileBinding(\.dockPreviews.enabled)
             )
             SettingsToggle(
                 "Window Switcher",
-                detail: "Switch between windows with ⌥ Tab.",
+                detail: "Hold ⌥ and press Tab to move between windows, not just apps.",
                 isOn: appModel.profileBinding(\.windowSwitcher.enabled)
             )
+        }
+    }
+
+    @ViewBuilder
+    private var menuBarStep: some View {
+        let icons = appModel.store.config.appBehavior.statusIcons
+        Section {
+            SettingsToggle(
+                "Compact status icons",
+                detail: icons.isEnabled
+                    ? "They are in your menu bar now. Click them to open the panel."
+                    : "Wi-Fi, sound, and battery in one tidy group that opens a panel of controls.",
+                isOn: Binding(
+                    get: { icons.isEnabled },
+                    set: { isOn in
+                        var icons = icons
+                        icons.isEnabled = isOn
+                        appModel.setStatusIcons(icons)
+                    }
+                )
+            )
+            if icons.isEnabled { AppleIconsReminder(modules: icons.modules) }
+        } footer: {
+            SettingsFooter("In the panel, the Sound control opens a volume slider for each app that is playing. Edit Controls lets you add, remove, resize, and rearrange everything.")
+        }
+    }
+
+    private var keyboardStep: some View {
+        Section {
             SettingsToggle(
                 "Launcher & Window Snapping",
-                detail: "Open apps with \(appModel.launcher.launcherShortcut.displaySymbol), and arrange windows with ⌃ ⌥ and the arrow keys.",
+                detail: "Open apps and do sums with \(appModel.launcher.launcherShortcut.displaySymbol). Place windows with ⌃⌥ and the arrow keys.",
                 isOn: Binding(
                     get: { appModel.launcher.isEnabled },
                     set: {
@@ -160,29 +164,35 @@ struct OnboardingView: View {
             )
             SettingsToggle(
                 "Clipboard History",
-                detail: "Keeps what you copy on this Mac. Open it with \(appModel.clipboard.shortcut.displaySymbol).",
-                isOn: Binding(
-                    get: { appModel.clipboard.isEnabled },
-                    set: { appModel.clipboard.isEnabled = $0 }
-                )
+                detail: "Press \(appModel.clipboard.shortcut.displaySymbol) to find something you copied earlier. It is kept on this Mac only.",
+                isOn: Binding(get: { appModel.clipboard.isEnabled }, set: { appModel.clipboard.isEnabled = $0 })
             )
+        }
+    }
+
+    private var inputStep: some View {
+        Section {
             SettingsToggle(
                 "Three-finger tap to middle-click",
-                detail: "Open links in new tabs and close tabs from the trackpad.",
+                detail: "Open links in new tabs, and close tabs, from the trackpad.",
                 isOn: Binding(
                     get: { appModel.activeProfile.isThreeFingerTapEnabled },
                     set: { appModel.setThreeFingerTapEnabled($0) }
                 )
             )
             SettingsToggle(
-                "Smooth mouse wheel scrolling",
-                detail: "Gives a wheel mouse the glide of a trackpad. Trackpads are left alone.",
+                "Smooth mouse wheel",
+                detail: "Gives a wheel mouse the glide of a trackpad.",
                 isOn: smoothScrollingBinding
             )
-        } header: {
-            Text("Turn On What You Want")
-        } footer: {
-            SettingsFooter("Each one has its own page of settings afterwards, and you can change your mind at any time.")
+            SettingsToggle(
+                "Reverse the mouse wheel",
+                detail: "Scrolls a mouse the traditional way while the trackpad stays natural.",
+                isOn: Binding(
+                    get: { appModel.isExternalMouseReverseScrollingEnabled },
+                    set: { appModel.setExternalMouseReverseScrollingEnabled($0) }
+                )
+            )
         }
     }
 
@@ -242,6 +252,8 @@ struct OnboardingView: View {
             )
         } header: {
             Text("Optional Permission")
+        } footer: {
+            SettingsFooter("macOS asks separately, and only when you first use them, for app volumes, the name of your Wi-Fi network, and connecting Bluetooth devices.")
         }
     }
 
@@ -255,28 +267,31 @@ struct OnboardingView: View {
                     systemImage: "exclamationmark.triangle.fill",
                     tint: .orange
                 ) {
-                    Button("Go Back") { step = .permissions }
+                    Button("Go Back") { show(.permissions) }
                 }
             }
         }
 
         Section("Try These First") {
             if appModel.activeProfile.dockPreviews.enabled {
-                tip("Rest the pointer on a Dock icon", "A preview of that app's windows appears above it.", .dockPreviews)
+                tip("Rest the pointer on a Dock icon", "Its windows appear above it.", .dockPreviews)
             }
             if appModel.activeProfile.windowSwitcher.enabled {
-                tip("Hold ⌥ and press Tab", "Keep pressing Tab to move through windows; release ⌥ to switch.", .windowSwitcher)
+                tip("Hold ⌥ and press Tab", "Release ⌥ to switch to the window you stopped on.", .windowSwitcher)
+            }
+            if appModel.store.config.appBehavior.statusIcons.isEnabled {
+                tip("Click the status icons in the menu bar", "Or scroll on the speaker to change the volume.", .menuBarSpacing)
             }
             if appModel.launcher.isEnabled {
-                tip("Press \(appModel.launcher.launcherShortcut.displaySymbol) for the launcher", "To use ⌘ Space instead, open Launcher & Snapping in settings.", .launcher)
+                tip("Press \(appModel.launcher.launcherShortcut.displaySymbol)", "Type an app's name, or a sum.", .launcher)
             }
             if appModel.clipboard.isEnabled {
-                tip("Press \(appModel.clipboard.shortcut.displaySymbol) for your clipboard history", "Choose something you copied earlier to paste it.", .clipboard)
+                tip("Press \(appModel.clipboard.shortcut.displaySymbol)", "Choose something you copied earlier to paste it.", .clipboard)
             }
             if appModel.activeProfile.isThreeFingerTapEnabled {
-                tip("Tap a link with three fingers", "It opens in a new tab, just like a middle click.", .input)
+                tip("Tap a link with three fingers", "It opens in a new tab.", .input)
             }
-            tip("Look in the menu bar", "\(appName)'s icon has quick switches and opens this window.", .overview)
+            tip("Explore the rest in settings", "Keep Awake, the Dock's size and hiding, spacing for other menu bar icons, and profiles.", .overview)
         }
 
         Section {
@@ -304,14 +319,18 @@ struct OnboardingView: View {
                 appModel.activateApp()
                 _ = appModel.focusPreferencesWindow()
                 if step == .permissions {
-                    step = .finish
+                    show(.finish)
                 }
             }
         )
     }
 
     private func tip(_ title: String, _ detail: String, _ section: SettingsSection) -> some View {
-        SettingsRow(title: title, detail: detail, systemImage: section.symbolName, tint: section.tint) { EmptyView() }
+        point(title, detail, section.symbolName, section.tint)
+    }
+
+    private func point(_ title: String, _ detail: String, _ symbolName: String, _ tint: Color) -> some View {
+        SettingsRow(title: title, detail: detail, systemImage: symbolName, tint: tint) { EmptyView() }
     }
 
     private var smoothScrollingBinding: Binding<Bool> {
@@ -328,54 +347,50 @@ struct OnboardingView: View {
     // MARK: Footer
 
     private var footer: some View {
-        HStack(spacing: 12) {
-            if step != .finish {
-                Button("Skip Setup") { appModel.completeOnboarding() }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            HStack(spacing: 6) {
+        ZStack {
+            HStack(spacing: 7) {
                 ForEach(OnboardingStep.allCases) { candidate in
-                    Circle()
+                    Capsule()
                         .fill(candidate == step ? Color.accentColor : Color.secondary.opacity(0.3))
-                        .frame(width: 7, height: 7)
+                        .frame(width: candidate == step ? 20 : 7, height: 7)
                 }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Step \(step.rawValue + 1) of \(OnboardingStep.allCases.count)")
 
-            Spacer()
-
-            if let previous = step.previous {
-                Button("Back") { step = previous }
-            }
-            if let next = step.next {
-                Button(step == .welcome ? "Get Started" : "Continue") {
-                    appModel.permissions.refresh()
-                    step = next
+            HStack(spacing: 12) {
+                if step != .finish {
+                    Button(isRevisiting ? "Close" : "Skip Setup", action: appModel.completeOnboarding)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let previous = step.previous {
+                    Button("Back") { show(previous) }
+                }
+                Button(continueTitle) {
+                    if let next = step.next { show(next) } else { appModel.completeOnboarding() }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-            } else {
-                Button("Start Using \(appName)") { appModel.completeOnboarding() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
             }
         }
         .controlSize(.large)
         .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.vertical, 16)
+    }
+
+    private var continueTitle: String {
+        switch step {
+        case .welcome: "Get Started"
+        case .finish: isRevisiting ? "Done" : "Start Using \(appName)"
+        default: "Continue"
+        }
     }
 }
 
 enum OnboardingStep: Int, CaseIterable, Identifiable {
-    case welcome
-    case features
-    case permissions
-    case finish
+    case welcome, windows, menuBar, keyboard, input, permissions, finish
 
     var id: Int { rawValue }
 
@@ -390,21 +405,30 @@ enum OnboardingStep: Int, CaseIterable, Identifiable {
         return .welcome
     }
 
+    /// The permission page needs its room for instructions.
+    var hasStage: Bool { self != .permissions }
+
     func title(appName: String) -> String {
         switch self {
         case .welcome: "Welcome to \(appName)"
-        case .features: "Choose Your Features"
-        case .permissions: "Allow Access"
-        case .finish: "You're All Set"
+        case .windows: "Find Any Window"
+        case .menuBar: "A Menu Bar That Fits"
+        case .keyboard: "Keep Your Hands on the Keys"
+        case .input: "Scroll and Click Your Way"
+        case .permissions: "One Permission to Allow"
+        case .finish: "You’re All Set"
         }
     }
 
     func subtitle(appName: String) -> String {
         switch self {
-        case .welcome: "Small improvements that make a Mac feel like yours. Setup takes about a minute."
-        case .features: "Everything is optional. Start with what sounds useful."
-        case .permissions: "\(appName) needs your permission before it can see windows or respond to shortcuts."
-        case .finish: "\(appName) is running. It lives in the menu bar."
+        case .welcome: "Small improvements that make a Mac feel like yours."
+        case .windows: "See them from the Dock, or flick through them with ⌥ Tab."
+        case .menuBar: "Less space between icons, and one panel for everything behind them."
+        case .keyboard: "Open apps, place windows, and paste what you copied earlier."
+        case .input: "Tune the trackpad and the mouse separately."
+        case .permissions: "\(appName) can’t see windows or respond to shortcuts without it."
+        case .finish: "\(appName) is running, and lives in the menu bar."
         }
     }
 

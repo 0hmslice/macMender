@@ -180,19 +180,28 @@ struct AppBehavior: Codable, Equatable {
     var menuBarSpacingCustomValue: Int
     /// How tinted macMender's Liquid Glass is, from 0 to 1. `nil` matches macOS.
     var glassTint: Double?
+    var statusIcons: StatusIconSettings
 
     enum CodingKeys: String, CodingKey {
         case hideDockIcon
         case menuBarSpacing
         case menuBarSpacingCustomValue
         case glassTint
+        case statusIcons
     }
 
-    init(hideDockIcon: Bool, menuBarSpacing: MenuBarSpacingPreference, menuBarSpacingCustomValue: Int, glassTint: Double? = nil) {
+    init(
+        hideDockIcon: Bool,
+        menuBarSpacing: MenuBarSpacingPreference,
+        menuBarSpacingCustomValue: Int,
+        glassTint: Double? = nil,
+        statusIcons: StatusIconSettings = .default
+    ) {
         self.hideDockIcon = hideDockIcon
         self.menuBarSpacing = menuBarSpacing
         self.menuBarSpacingCustomValue = MenuBarSpacingPreference.clampedValue(menuBarSpacingCustomValue)
         self.glassTint = glassTint.map(LiquidGlassTint.clamped)
+        self.statusIcons = statusIcons
     }
 
     init(from decoder: Decoder) throws {
@@ -210,6 +219,7 @@ struct AppBehavior: Codable, Equatable {
                 MenuBarSpacingPreference.systemDefaultNumericValue
         )
         glassTint = try container.decodeIfPresent(Double.self, forKey: .glassTint).map(LiquidGlassTint.clamped)
+        statusIcons = try container.decodeIfPresent(StatusIconSettings.self, forKey: .statusIcons) ?? .default
     }
 
     static let `default` = AppBehavior(

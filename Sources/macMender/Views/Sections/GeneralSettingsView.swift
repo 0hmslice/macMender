@@ -48,6 +48,9 @@ struct GeneralSettingsView: View {
 
             Section("About") {
                 LabeledContent("Version", value: Self.versionDescription)
+                LabeledContent("Welcome tour") {
+                    Button("Show Again") { appModel.isShowingTour = true }
+                }
                 Link(destination: URL(string: "https://github.com/0hmslice/macMender/releases")!) {
                     Label("Release notes", systemImage: "arrow.up.forward.square")
                 }

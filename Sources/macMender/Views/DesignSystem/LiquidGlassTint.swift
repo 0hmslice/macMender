@@ -82,7 +82,7 @@ struct LiquidGlassSettings: View {
             SettingsFooter(
                 reduceTransparency
                     ? "Reduce Transparency is on in System Settings, so macMender uses solid panels instead of glass."
-                    : "Applies to the sidebar, previews, switcher, launcher, clipboard, and menu bar dropdown."
+                    : "Applies to the sidebar, previews, switcher, launcher, clipboard, control panel, and macMender menu."
             )
         }
         .disabled(reduceTransparency)
