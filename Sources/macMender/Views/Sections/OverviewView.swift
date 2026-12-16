@@ -202,6 +202,9 @@ struct OverviewView: View {
 
     private var menuBarSummary: FeatureStatusSummary {
         let preference = appModel.store.config.appBehavior.menuBarSpacing
+        if appModel.store.config.appBehavior.statusIcons.isEnabled {
+            return FeatureStatusSummary(title: "On", detail: "Compact status icons are in the menu bar.", kind: .active)
+        }
         return FeatureStatusSummary(
             title: preference.title,
             detail: preference == .systemDefault ? "Menu bar icons use the macOS spacing." : "Menu bar icons use your spacing.",

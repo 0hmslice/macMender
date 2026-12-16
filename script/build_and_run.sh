@@ -13,8 +13,7 @@ else
   BUNDLE_ID="${BUNDLE_ID:-com.ryan.macMender}"
 fi
 MIN_SYSTEM_VERSION="14.0"
-ICON_NAME="AppIcon.icns"
-ICON_BUNDLE_NAME="AppIcon"
+ICON_NAME="AppIcon"
 BUILD_CONFIGURATION="${BUILD_CONFIGURATION:-debug}"
 STRIP_RELEASE_BINARY="${STRIP_RELEASE_BINARY:-1}"
 
@@ -93,8 +92,14 @@ if [[ -f "$ROOT_DIR/Sources/macMender/Resources/PrivacyInfo.xcprivacy" ]]; then
   cp "$ROOT_DIR/Sources/macMender/Resources/PrivacyInfo.xcprivacy" "$APP_RESOURCES/PrivacyInfo.xcprivacy"
 fi
 
-if [[ -f "$ROOT_DIR/icon.icns" ]]; then
-  cp "$ROOT_DIR/icon.icns" "$APP_RESOURCES/$ICON_NAME"
+# Compiles the layered Icon Composer file: Liquid Glass, dark, clear, and tinted versions for
+# macOS 26 and later, and a flat AppIcon.icns for earlier ones.
+if ! ICON_LOG="$(xcrun actool "$ROOT_DIR/Design/$ICON_NAME.icon" --compile "$APP_RESOURCES" \
+  --app-icon "$ICON_NAME" --platform macosx --minimum-deployment-target "$MIN_SYSTEM_VERSION" \
+  --output-partial-info-plist "$BUILD_DIR/icon-info.plist" 2>&1)"; then
+  echo "$ICON_LOG" >&2
+  echo "The app icon needs Xcode 26 or later." >&2
+  exit 1
 fi
 
 cat >"$INFO_PLIST" <<PLIST
@@ -109,7 +114,9 @@ cat >"$INFO_PLIST" <<PLIST
   <key>CFBundleName</key>
   <string>$APP_NAME</string>
   <key>CFBundleIconFile</key>
-  <string>$ICON_BUNDLE_NAME</string>
+  <string>$ICON_NAME</string>
+  <key>CFBundleIconName</key>
+  <string>$ICON_NAME</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -118,6 +125,12 @@ cat >"$INFO_PLIST" <<PLIST
   <string>$BUILD_NUMBER</string>
   <key>LSMinimumSystemVersion</key>
   <string>$MIN_SYSTEM_VERSION</string>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>macOS requires Location access before an app can show the name of your Wi-Fi network. Your location is never read or stored.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>macOS requires this before an app can change the volume of one app on its own. Sound is played straight back, and is never recorded.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>Used only to turn Bluetooth on and off from the menu bar.</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
 </dict>

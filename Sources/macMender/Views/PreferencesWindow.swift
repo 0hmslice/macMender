@@ -5,7 +5,7 @@ struct PreferencesWindow: View {
     @State private var columnVisibility = NavigationSplitViewVisibility.all
 
     var body: some View {
-        if appModel.store.config.hasCompletedOnboarding {
+        if appModel.store.config.hasCompletedOnboarding, !appModel.isShowingTour {
             NavigationSplitView(columnVisibility: $columnVisibility) {
                 SidebarView(selection: $appModel.selectedSection)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 224, max: 280)

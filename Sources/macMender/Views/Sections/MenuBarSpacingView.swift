@@ -7,17 +7,7 @@ struct MenuBarSpacingView: View {
 
     var body: some View {
         SettingsPage(section: .menuBarSpacing) {
-            if let notice = compatibilityNotice {
-                Section {
-                    Label {
-                        Text(notice)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                }
-            }
+            StatusIconSettingsSection(appModel: appModel)
 
             Section {
                 MenuBarSpacingPreview(
@@ -66,9 +56,9 @@ struct MenuBarSpacingView: View {
                     .disabled(!hasPendingPreferenceChange)
                 }
             } header: {
-                Text("Spacing")
+                Text("Spacing Between Other Icons")
             } footer: {
-                SettingsFooter("Nothing changes until you press Apply. Other apps may need to be reopened before their icons move. This setting applies to every profile.")
+                SettingsFooter(spacingFooter)
             }
             .disabled(appModel.menuBarSpacing.isApplying)
 
@@ -79,6 +69,11 @@ struct MenuBarSpacingView: View {
                 }
               }
             }
+
+            AppIconSpacingSection(
+                service: appModel.appIconSpacing,
+                canFindApps: appModel.permissions.accessibility == .granted
+            )
         }
         .onAppear {
             appModel.refreshMenuBarSpacingStatus()
@@ -92,10 +87,10 @@ struct MenuBarSpacingView: View {
         }
     }
 
-    /// Shown only where spacing is known not to take full effect.
-    private var compatibilityNotice: String? {
-        guard appModel.menuBarSpacing.systemContext.majorVersion >= 27 else { return nil }
-        return "On macOS 27, Apple's own icons (Wi-Fi, sound, battery, Control Center, clock) did not move in testing. macMender's icon and some other apps' icons do."
+    private var spacingFooter: String {
+        let reopening = "Nothing changes until you press Apply, and other apps need to be reopened before their icons move."
+        guard appModel.menuBarSpacing.systemContext.majorVersion >= 27 else { return reopening }
+        return "\(reopening) On macOS 27, Apple's own icons keep a fixed gap that no setting changes; use compact status icons instead."
     }
 
     private var presetSelection: Binding<MenuBarSpacingPreference> {
@@ -128,7 +123,6 @@ struct MenuBarSpacingView: View {
     }
 
 
-
     /// Whether the controls show something other than what was last applied.
     private var hasPendingPreferenceChange: Bool {
         let stored = appModel.store.config.appBehavior
@@ -140,7 +134,7 @@ struct MenuBarSpacingView: View {
         return Int(pendingValue.rounded()) != storedValue
     }
 
-    /// The outcome of the last Apply, when it adds something the notice above does not say.
+    /// The outcome of the last Apply, when it adds something the footer does not say.
     private var showsLastResult: Bool {
         guard let kind = appModel.menuBarSpacing.resultKind else { return false }
         return kind == .failed || appModel.menuBarSpacing.systemContext.majorVersion < 27
@@ -149,8 +143,6 @@ struct MenuBarSpacingView: View {
     private var compatibilityTone: MacMenderStatusTone {
         MacMenderStatusTone(menuBarSpacingResultKind: appModel.menuBarSpacing.resultKind)
     }
-
-
 
     private func loadPendingState() {
         let stored = appModel.store.config.appBehavior

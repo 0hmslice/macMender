@@ -8,6 +8,7 @@ struct MacMenderApp: App {
     @Environment(\.openWindow) private var openWindow
     @StateObject private var appModel = AppModel()
     @State private var statusItemController = MacMenderStatusItemController()
+    @State private var statusIconController = StatusIconController()
 
     var body: some Scene {
         WindowGroup(AppIdentity.displayName, id: "preferences") {
@@ -22,6 +23,10 @@ struct MacMenderApp: App {
                         appModel.activateApp()
                     }
                     statusItemController.install(appModel: appModel, openPreferences: showSettings)
+                    statusIconController.install(appModel: appModel) { section in
+                        appModel.requestMainWindow(section: section)
+                        showSettings()
+                    }
                     appDelegate.showSettings = showSettings
                     #if DEBUG
                     appModel.debugShowPopover = { statusItemController.showPopover() }

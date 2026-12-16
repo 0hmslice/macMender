@@ -92,6 +92,29 @@ Repeated on **macOS 27.2.1, build 26B131**. Wide (24 / 16) and tight (1 / 6) val
 
 **Result:** no change since September. Apple's own menu bar items still ignore these preferences.
 
+### Why, and what macMender does instead: December 15, 2026
+
+On **macOS 27.3, build 26C62**, `MenuBarAgent` works out each gap as `max(0, spacing − left inset − right inset)`. `spacing` is compiled in as 16 points and is only lowered, to no less than 14, when the menu bar is crowded. Apple's items have no inset and other apps' items have 8 on each side, so Apple's gaps are 16 points and nothing feeds a preference into them. The spacing preferences are read by AppKit inside each *other* app when it launches.
+
+So macMender offers two things that do work:
+
+- **Compact status icons.** macMender draws its own Wi-Fi, sound, and battery icons as one item, with the gap you choose. People hide Apple's in System Settings; no app can do that for them.
+- **Spacing for one app.** The same preferences written to one app's own domain affect that app alone, after it reopens. Sandboxed apps keep theirs in a protected container, so they are listed but not changed.
+
+## Control panel
+
+Clicking the compact icons opens a panel in the style of Control Center. macOS 27 reports every click on a menu bar item at the item's centre and does not deliver scrolling to it, so the panel is shared by all three icons, and scrolling over the speaker is watched from outside.
+
+- **Control Center's own glass.** SwiftUI's regular glass is greyer than Control Center's. `SystemPanelGlass` asks `NSGlassEffectView` for the system's panel variant, and `ControlPanelShade` adds the soft blur and 10% dimming macOS puts behind it. Both were matched by photographing the two panels over the same white, grey, and coloured windows. This glass ignores the Liquid Glass amount set in macOS, so macMender's own slider adds a black tint to it instead. If either private piece disappears, the panel falls back to regular glass or to dimming alone.
+- **No cost when closed.** Statuses come from system notifications. Brightness, appearance, Night Shift, and Bluetooth are read only while the panel is open.
+- **Private functions fail quietly.** Brightness, Dark Mode, Night Shift, and Bluetooth power have no public API. Each function is looked up at run time through `PrivateSymbol`, and a missing one removes its control.
+- **Volume for each app.** `AppVolumeTap` uses Core Audio process taps (macOS 14.2): the app's sound is taken before it reaches the output and played back, scaled, through a private device. An app at full volume is not touched, and playback runs only while the app makes sound. A headset's microphone is switched off in that device. macOS requires System Audio Recording access, which macMender asks for from the Sound card; nothing is recorded.
+- **Left out.** Joining Wi-Fi networks, Focus, AirDrop, Now Playing, and switching Low Power Mode either have no dependable way in for other apps or need an administrator. The panel links to System Settings for the first.
+
+## App icon
+
+`Design/AppIcon.icon` is a layered Icon Composer file: a thread that forms an M and ends in the eye of a needle. The build compiles it with `actool`, so macOS 26 and later draw its glass, dark, clear, and tinted versions, and earlier versions use a flat copy. Shapes must be outlines, because `actool` fills strokes in that copy. `MacMenderStatusIcon` redraws the same mark on the menu bar's pixel grid, and `MacMenderAppIcon.png` is the copy shown inside the app and in the README.
+
 ## Dock previews rebuild
 
 Dock previews were rebuilt as their own feature instead of a mode of the window switcher.

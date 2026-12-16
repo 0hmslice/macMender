@@ -30,6 +30,11 @@ if grep -rq '"Safe Mode"' Sources/macMender/Views; then
   fail "\"Safe Mode\" is shown to people somewhere; it is called Pause macMender."
 fi
 
+# actool ignores strokes when it flattens the icon for macOS 15 and earlier, and fills the path.
+if grep -rq 'stroke' Design/AppIcon.icon/Assets; then
+  fail "The app icon uses an SVG stroke; convert it to an outline."
+fi
+
 if (( failures > 0 )); then
   exit 1
 fi
