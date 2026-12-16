@@ -10,16 +10,16 @@ extension SettingsSection {
     var tint: Color {
         switch self {
         case .overview: .blue
-        case .launcher: .mint
-        case .clipboard: .teal
+        case .launcher: .pink
+        case .clipboard: Color(red: 0.91, green: 0.65, blue: 0.10)
         case .dockPreviews: .indigo
         case .windowSwitcher: .purple
         case .dockSettings: .cyan
         case .input: .orange
         case .keepAwake: .brown
-        case .menuBarSpacing: .teal
+        case .menuBarSpacing: .mint
         case .general: .gray
-        case .profiles: .pink
+        case .profiles: .blue
         case .privacy: .green
         case .advanced: Color(nsColor: .systemGray)
         }

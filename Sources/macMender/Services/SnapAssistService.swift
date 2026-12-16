@@ -18,6 +18,8 @@ final class SnapAssistService: ObservableObject {
     private var localKeyMonitor: Any?
     private var resignKeyObserver: Any?
     private var thumbnailTask: Task<Void, Never>?
+    /// Room around the glass panel for its shadow.
+    private static let shadowMargin: CGFloat = 32
     private var activeVisibleFrame: CGRect = .zero
 
     init(
@@ -128,7 +130,10 @@ final class SnapAssistService: ObservableObject {
         let maxPanelWidth = min(520, max(340, oppositeHalfFrame.width - 36))
         let rows = max(1, Int(ceil(Double(min(candidates.count, 6)) / 2.0)))
         let panelHeight = min(oppositeHalfFrame.height - 48, CGFloat(rows) * 158 + 110)
-        let panelSize = CGSize(width: maxPanelWidth, height: max(250, panelHeight))
+        let panelSize = CGSize(
+            width: maxPanelWidth + Self.shadowMargin * 2,
+            height: max(250, panelHeight) + Self.shadowMargin * 2
+        )
 
         let panel: SnapAssistPanel
         if let existing = self.panel {
@@ -163,7 +168,7 @@ final class SnapAssistService: ObservableObject {
         }
 
         let rootView = SnapAssistView(service: self)
-            .padding(20)
+            .padding(Self.shadowMargin)
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.frame = NSRect(origin: .zero, size: panelSize)
         panel.contentView = hostingView
@@ -199,7 +204,9 @@ final class SnapAssistService: ObservableObject {
                 self.dismiss()
                 return nil
             default:
-                return event
+                // Someone who keeps typing wants their document, not the picker.
+                self.dismiss()
+                return nil
             }
         }
     }

@@ -5,6 +5,9 @@ struct LauncherPanelView: View {
     @ObservedObject var service: LauncherService
 
     @State private var hoveredID: String?
+    @State private var listHeight: CGFloat = maximumListHeight
+
+    private static let maximumListHeight: CGFloat = 336
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityShowBorders) private var showBorders
@@ -38,6 +41,8 @@ struct LauncherPanelView: View {
             reduceTransparency: reduceTransparency,
             strongBorder: colorSchemeContrast == .increased || showBorders
         ))
+        // The window keeps its size; the glass hugs the results and stays put at the top.
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private var searchBar: some View {
@@ -122,7 +127,7 @@ struct LauncherPanelView: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, minHeight: 160, maxHeight: 336)
+                .frame(maxWidth: .infinity, minHeight: 160)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: !isEmptyQuery) {
@@ -143,8 +148,9 @@ struct LauncherPanelView: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 8)
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { listHeight = $0 }
                     }
-                    .frame(height: 336)
+                    .frame(height: min(max(listHeight, 1), Self.maximumListHeight))
                     // Scroll ONLY on explicit keyboard Up/Down navigation — never on hover or pointer rest.
                     .onChange(of: service.keyboardNavigationID) {
                         guard let selected = service.selectedItem else { return }
@@ -257,19 +263,19 @@ struct LauncherPanelView: View {
     private func itemIcon(_ item: LauncherItem) -> some View {
         switch item {
         case .calculation:
-            badgeIcon(systemName: "equal.square.fill", tint: .mint)
+            badgeIcon(systemName: "equal.square.fill", tint: .green)
         case .openURL:
             badgeIcon(systemName: "globe", tint: .blue)
         case .quickAction(let action, _, _):
             let tint: Color = switch action {
-            case .clipboardHistory: .teal
+            case .clipboardHistory: SettingsSection.clipboard.tint
             case .macMenderSettings: .blue
             case .lockScreen: .orange
             case .sleepMac: .indigo
             }
             badgeIcon(systemName: action.symbolName, tint: tint)
         case .clipboardSnippet:
-            badgeIcon(systemName: "doc.on.clipboard", tint: .teal)
+            badgeIcon(systemName: "doc.on.clipboard", tint: SettingsSection.clipboard.tint)
         case .snap(let action):
             badgeIcon(systemName: action.symbolName, tint: .accentColor)
         case .webSearch:
@@ -292,17 +298,15 @@ struct LauncherPanelView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            Text("macMender · \(service.launcherShortcut.displaySymbol)")
+            Text("\(AppIdentity.displayName) · \(service.launcherShortcut.displaySymbol)")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
             Spacer()
             Text("⌘1–9 quick open   ·   ↑ ↓ move   ·   ↵ run   ·   esc close")
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
     }
 }
-
-

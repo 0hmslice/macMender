@@ -14,6 +14,29 @@ struct MenuBarPopover: View {
         VStack(alignment: .leading, spacing: 12) {
             header
 
+            HStack(spacing: 8) {
+                QuickActionTile(
+                    title: "Launcher",
+                    caption: appModel.launcher.isEnabled ? appModel.launcher.launcherShortcut.displaySymbol : "Open",
+                    section: .launcher
+                ) {
+                    closeThen { appModel.launcher.show() }
+                }
+                QuickActionTile(
+                    title: "Clipboard",
+                    caption: appModel.clipboard.isEnabled ? appModel.clipboard.shortcut.displaySymbol : "Turn on…",
+                    section: .clipboard
+                ) {
+                    if appModel.clipboard.isEnabled {
+                        closeThen { appModel.clipboard.show() }
+                    } else {
+                        openSettings(section: .clipboard)
+                    }
+                }
+            }
+            .disabled(isPaused)
+            .opacity(isPaused ? 0.5 : 1)
+
             Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                 GridRow {
                     QuickControlTile(
@@ -42,6 +65,10 @@ struct MenuBarPopover: View {
             }
             .disabled(isPaused)
             .opacity(isPaused ? 0.5 : 1)
+
+            arrangeRow
+                .disabled(isPaused)
+                .opacity(isPaused ? 0.5 : 1)
 
             keepAwakeRow
 
@@ -109,6 +136,45 @@ struct MenuBarPopover: View {
     private var statusColor: Color {
         if appModel.permissions.accessibility != .granted { return .orange }
         return isPaused ? .yellow : .green
+    }
+
+    /// Places the window that was in front before the dropdown opened.
+    private var arrangeRow: some View {
+        HStack(spacing: 10) {
+            QuickControlIcon(systemImage: "macwindow", isOn: false)
+            Text("Arrange Window")
+                .font(.callout.weight(.medium))
+            Spacer(minLength: 8)
+            HStack(spacing: 4) {
+                arrangeButton("Left Half", WindowSnapAction.leftHalf.symbolName) { $0.triggerDirectSnap(.leftHalf) }
+                arrangeButton("Right Half", WindowSnapAction.rightHalf.symbolName) { $0.triggerDirectSnap(.rightHalf) }
+                arrangeButton("Fill Screen", "rectangle.inset.filled") { $0.triggerDirectSnap(.maximize) }
+                arrangeButton("Put Back or Center", "arrow.uturn.backward") { $0.triggerDirectRestoreOrCenter() }
+            }
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func arrangeButton(_ title: String, _ systemImage: String, action: @escaping (LauncherService) -> Void) -> some View {
+        Button {
+            closeThen { action(appModel.launcher) }
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 34, height: 26)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
+    }
+
+    private func closeThen(_ action: @escaping @MainActor () -> Void) {
+        closeAction?()
+        dismiss()
+        DispatchQueue.main.async(execute: action)
     }
 
     private var keepAwakeRow: some View {
@@ -262,16 +328,48 @@ private struct QuickControlTile: View {
     }
 }
 
+/// A tile that opens something, in its section's colour, with the shortcut that does the same.
+private struct QuickActionTile: View {
+    var title: String
+    var caption: String
+    var section: SettingsSection
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                QuickControlIcon(systemImage: section.symbolName, isOn: true, tint: section.tint)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                    Text(caption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open \(title)")
+    }
+}
+
 private struct QuickControlIcon: View {
     var systemImage: String
     var isOn: Bool
+    var tint: Color = .accentColor
 
     var body: some View {
         Image(systemName: systemImage)
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(isOn ? Color.white : Color.primary)
             .frame(width: 28, height: 28)
-            .background(isOn ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(.quaternary), in: Circle())
+            .background(isOn ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(.quaternary), in: Circle())
             .accessibilityHidden(true)
     }
 }

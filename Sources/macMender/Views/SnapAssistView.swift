@@ -51,7 +51,7 @@ struct SnapAssistView: View {
                 Spacer()
                 Text("← → move · ↵ snap · esc skip")
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 4)
         }

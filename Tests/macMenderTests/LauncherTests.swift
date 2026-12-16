@@ -69,4 +69,83 @@ final class LauncherTests: XCTestCase {
         XCTAssertFalse(emptyResults.contains(where: { if case .snap = $0 { return true }; return false }))
         XCTAssertTrue(emptyResults.contains(where: { if case .quickAction(.clipboardHistory, _, _) = $0 { return true }; return false }))
     }
+
+    func testSmallResultsAreNotRoundedToZero() {
+        XCTAssertEqual(LauncherSearchEngine.evaluateMathIfApplicable("1/10000000"), "1e-07")
+        XCTAssertEqual(LauncherSearchEngine.evaluateMathIfApplicable("0.1+0.2"), "0.3")
+        XCTAssertEqual(LauncherSearchEngine.evaluateMathIfApplicable("5-5"), "0")
+    }
+
+    func testDatesAndPhoneNumbersAreNotSums() {
+        XCTAssertNil(LauncherSearchEngine.evaluateMathIfApplicable("2026-12-15"))
+        XCTAssertNil(LauncherSearchEngine.evaluateMathIfApplicable("416-555-0199"))
+        XCTAssertEqual(LauncherSearchEngine.evaluateMathIfApplicable("10-3-2"), "5")
+        XCTAssertEqual(LauncherSearchEngine.evaluateMathIfApplicable("2026 - 12 - 15"), "1,999")
+    }
+
+    func testFileNamesAreNotWebAddresses() {
+        XCTAssertNil(LauncherSearchEngine.parseDirectURLIfApplicable("report.pdf"))
+        XCTAssertNil(LauncherSearchEngine.parseDirectURLIfApplicable("node.js"))
+        XCTAssertEqual(LauncherSearchEngine.parseDirectURLIfApplicable("github.com/a?b=c")?.host, "github.com")
+    }
+
+    func testWebSearchKeepsSymbols() {
+        XCTAssertEqual(
+            LauncherSearchEngine.webSearchURL(for: "AT&T C++ #1")?.absoluteString,
+            "https://www.google.com/search?q=AT%26T%20C%2B%2B%20%231"
+        )
+    }
+
+    func testSnapMemoryRestoresTheFrameBeforeTheFirstSnap() {
+        let start = CGRect(x: 100, y: 100, width: 600, height: 400)
+        let left = CGRect(x: 0, y: 25, width: 720, height: 875)
+        let right = left.offsetBy(dx: 720, dy: 0)
+        var memory = SnapFrameMemory()
+        memory.willSnap("a", from: start)
+        memory.didSnap("a", to: left)
+        memory.willSnap("a", from: left)
+        memory.didSnap("a", to: right)
+        XCTAssertEqual(memory.takeOriginal("a"), start)
+        XCTAssertNil(memory.takeOriginal("a"))
+    }
+
+    func testSnapMemoryForgetsTheOldFrameOnceAWindowIsMovedByHand() {
+        let left = CGRect(x: 0, y: 25, width: 720, height: 875)
+        let moved = CGRect(x: 300, y: 200, width: 500, height: 500)
+        var memory = SnapFrameMemory()
+        memory.willSnap("a", from: CGRect(x: 100, y: 100, width: 600, height: 400))
+        memory.didSnap("a", to: left)
+        memory.willSnap("a", from: moved)
+        XCTAssertEqual(memory.takeOriginal("a"), moved)
+    }
+
+    func testClipboardHistoryFileIsPrivateAndRemovedWhenEmpty() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ClipboardHistoryStore(url: directory.appendingPathComponent("clipboard-history.json"))
+        let entry = ClipboardEntry(id: UUID(), content: "sample", copiedAt: Date(timeIntervalSince1970: 0), isPinned: false, sourceAppName: nil)
+        store.save([entry])
+        store.save([entry])
+        let attributes = try FileManager.default.attributesOfItem(atPath: store.url.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        XCTAssertEqual(store.load(), [entry])
+        store.save([])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.url.path))
+    }
+
+    /// More captures than there are cores used to leave Swift's shared threads blocked for
+    /// 30 seconds on macOS 27.3. Without permission, or for windows that do not exist, each
+    /// request still has to come back promptly.
+    func testManyCapturesAtOnceComeBackPromptly() async {
+        let requests = (0..<40).map {
+            WindowThumbnailRequest(id: "missing-\($0)", windowID: CGWindowID.max - UInt32($0), maxPixelSize: CGSize(width: 100, height: 100))
+        }
+        let start = Date()
+        _ = await WindowThumbnailCapturer.capture(requests)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
+    }
+
+    func testMacCanLockItsScreen() {
+        XCTAssertTrue(PrivateWindowAPI.canLockScreen)
+    }
 }

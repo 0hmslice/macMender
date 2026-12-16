@@ -19,28 +19,59 @@ enum WindowSnapResult: Equatable, Sendable {
     case failed(String)
 }
 
+/// Where windows were before they were snapped, so they can be put back.
+///
+/// A window snapped twice in a row keeps its first frame. One that was moved or resized by hand
+/// since the last snap is remembered afresh from where it is now.
+struct SnapFrameMemory {
+    private struct Entry {
+        var original: CGRect
+        var snapped: CGRect?
+    }
+
+    private var entries: [String: Entry] = [:]
+    private var order: [String] = []
+    private let limit: Int
+
+    init(limit: Int = 32) {
+        self.limit = limit
+    }
+
+    mutating func willSnap(_ key: String, from current: CGRect) {
+        if let snapped = entries[key]?.snapped, snapped.isNearlyEqual(to: current) { return }
+        entries[key] = Entry(original: current)
+        order.removeAll { $0 == key }
+        order.append(key)
+        while order.count > limit {
+            entries[order.removeFirst()] = nil
+        }
+    }
+
+    /// Records the frame the window really took, which can differ from the one asked for.
+    mutating func didSnap(_ key: String, to frame: CGRect) {
+        entries[key]?.snapped = frame
+    }
+
+    mutating func takeOriginal(_ key: String) -> CGRect? {
+        order.removeAll { $0 == key }
+        return entries.removeValue(forKey: key)?.original
+    }
+}
+
+private extension CGRect {
+    func isNearlyEqual(to other: CGRect) -> Bool {
+        abs(minX - other.minX) < 3 && abs(minY - other.minY) < 3
+            && abs(width - other.width) < 3 && abs(height - other.height) < 3
+    }
+}
+
 @MainActor
 final class WindowSnapperService {
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.ryan.macMender", category: "WindowSnapper")
-    private var previousAXFrames: [String: CGRect] = [:]
-    private var previousFrameOrder: [String] = []
-    private let maxSavedFrames = 32
+    private var frameMemory = SnapFrameMemory()
 
     var isAccessibilityTrusted: Bool {
         AXIsProcessTrusted()
-    }
-
-    /// Prompts the user to grant macOS Accessibility access if not already trusted.
-    @discardableResult
-    func ensureAccessibilityPermission(prompt: Bool) -> Bool {
-        if AXIsProcessTrusted() {
-            return true
-        }
-        if prompt {
-            let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(options)
-        }
-        return AXIsProcessTrusted()
     }
 
     /// Converts an AppKit screen-space rect (bottom-left origin of primary display, Y up)
@@ -91,11 +122,15 @@ final class WindowSnapperService {
         }
         let primaryMaxY = primaryScreen.frame.maxY
 
+        guard !WindowDiscoveryEngine.boolAttribute("AXFullScreen", from: windowElement) else {
+            return .failed("Leave full screen to arrange this window.")
+        }
+
         let currentAXRect = currentWindowRect(of: windowElement)
         let windowID = PrivateWindowAPI.windowID(of: windowElement)
         let frameKey = savedFrameKey(pid: app.processIdentifier, windowID: windowID)
-        if let currentAXRect, previousAXFrames[frameKey] == nil {
-            rememberFrame(currentAXRect, forKey: frameKey)
+        if let currentAXRect {
+            frameMemory.willSnap(frameKey, from: currentAXRect)
         }
 
         let targetScreen = screen(forAXRect: currentAXRect, primaryScreenMaxY: primaryMaxY) ?? NSScreen.main ?? primaryScreen
@@ -108,6 +143,9 @@ final class WindowSnapperService {
         let didApply = apply(frame: targetAXRect, to: windowElement, appElement: appElement)
         let appName = app.localizedName ?? "Active Window"
         if didApply {
+            if let snappedRect = currentWindowRect(of: windowElement) {
+                frameMemory.didSnap(frameKey, to: snappedRect)
+            }
             logger.debug("Snapped \(appName, privacy: .private) to \(action.rawValue, privacy: .public)")
             return .snapped(SnappedWindowContext(
                 appName: appName,
@@ -144,11 +182,9 @@ final class WindowSnapperService {
 
         let windowID = PrivateWindowAPI.windowID(of: windowElement)
         let frameKey = savedFrameKey(pid: app.processIdentifier, windowID: windowID)
-        if let savedAXRect = previousAXFrames.removeValue(forKey: frameKey) {
-            previousFrameOrder.removeAll { $0 == frameKey }
-            if apply(frame: savedAXRect, to: windowElement, appElement: appElement) {
-                return .restored(appName: app.localizedName ?? "Active Window")
-            }
+        if let savedAXRect = frameMemory.takeOriginal(frameKey),
+           apply(frame: savedAXRect, to: windowElement, appElement: appElement) {
+            return .restored(appName: app.localizedName ?? "Active Window")
         }
 
         return snap(.center, targetApplication: app)
@@ -160,11 +196,10 @@ final class WindowSnapperService {
         if window.processIdentifier == ProcessInfo.processInfo.processIdentifier,
            let ownWindow = activeOwnStandardWindow(matchingWindowNumber: window.windowID) {
             let frameKey = savedFrameKey(pid: window.processIdentifier, windowID: CGWindowID(ownWindow.windowNumber))
-            if previousAXFrames[frameKey] == nil {
-                rememberFrame(ownWindow.frame, forKey: frameKey)
-            }
+            frameMemory.willSnap(frameKey, from: ownWindow.frame)
             let targetRect = action.targetAppKitFrame(in: visibleFrame, currentWindowSize: ownWindow.frame.size)
             ownWindow.setFrame(targetRect, display: true, animate: false)
+            frameMemory.didSnap(frameKey, to: ownWindow.frame)
             return true
         }
 
@@ -181,13 +216,17 @@ final class WindowSnapperService {
         let appElement = AXUIElementCreateApplication(window.processIdentifier)
         let currentAXRect = currentWindowRect(of: windowElement)
         let frameKey = savedFrameKey(pid: window.processIdentifier, windowID: window.windowID)
-        if let currentAXRect, previousAXFrames[frameKey] == nil {
-            rememberFrame(currentAXRect, forKey: frameKey)
+        if let currentAXRect {
+            frameMemory.willSnap(frameKey, from: currentAXRect)
         }
 
         let targetAppKitRect = action.targetAppKitFrame(in: visibleFrame, currentWindowSize: currentAXRect?.size)
         let targetAXRect = Self.appKitToAccessibilityRect(targetAppKitRect, primaryScreenMaxY: primaryScreen.frame.maxY)
-        return apply(frame: targetAXRect, to: windowElement, appElement: appElement)
+        guard apply(frame: targetAXRect, to: windowElement, appElement: appElement) else { return false }
+        if let snappedRect = currentWindowRect(of: windowElement) {
+            frameMemory.didSnap(frameKey, to: snappedRect)
+        }
+        return true
     }
 
     private func resolveTargetApp(_ targetApplication: NSRunningApplication?) -> NSRunningApplication? {
@@ -216,13 +255,12 @@ final class WindowSnapperService {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let windowID = CGWindowID(window.windowNumber)
         let frameKey = savedFrameKey(pid: ownPID, windowID: windowID)
-        if previousAXFrames[frameKey] == nil {
-            rememberFrame(window.frame, forKey: frameKey)
-        }
+        frameMemory.willSnap(frameKey, from: window.frame)
         let targetRect = action.targetAppKitFrame(in: screen.visibleFrame, currentWindowSize: window.frame.size)
         window.setFrame(targetRect, display: true, animate: false)
+        frameMemory.didSnap(frameKey, to: window.frame)
         return .snapped(SnappedWindowContext(
-            appName: "macMender",
+            appName: AppIdentity.displayName,
             processIdentifier: ownPID,
             windowID: windowID,
             action: action,
@@ -236,26 +274,15 @@ final class WindowSnapperService {
         }
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let frameKey = savedFrameKey(pid: ownPID, windowID: CGWindowID(window.windowNumber))
-        if let savedAppKitRect = previousAXFrames.removeValue(forKey: frameKey) {
-            previousFrameOrder.removeAll { $0 == frameKey }
+        if let savedAppKitRect = frameMemory.takeOriginal(frameKey) {
             window.setFrame(savedAppKitRect, display: true, animate: false)
-            return .restored(appName: "macMender")
+            return .restored(appName: AppIdentity.displayName)
         }
         return snapOwnWindow(.center)
     }
 
     private func savedFrameKey(pid: pid_t, windowID: CGWindowID?) -> String {
         "\(pid):\(windowID.map(String.init) ?? "focused")"
-    }
-
-    private func rememberFrame(_ frame: CGRect, forKey key: String) {
-        previousAXFrames[key] = frame
-        previousFrameOrder.removeAll { $0 == key }
-        previousFrameOrder.append(key)
-        while previousFrameOrder.count > maxSavedFrames, let evicted = previousFrameOrder.first {
-            previousFrameOrder.removeFirst()
-            previousAXFrames.removeValue(forKey: evicted)
-        }
     }
 
     private func focusedWindow(for appElement: AXUIElement) -> AXUIElement? {
@@ -277,24 +304,8 @@ final class WindowSnapperService {
     }
 
     private func currentWindowRect(of windowElement: AXUIElement) -> CGRect? {
-        var positionValue: CFTypeRef?
-        var sizeValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(windowElement, kAXPositionAttribute as CFString, &positionValue) == .success,
-              AXUIElementCopyAttributeValue(windowElement, kAXSizeAttribute as CFString, &sizeValue) == .success,
-              let positionValue,
-              let sizeValue,
-              CFGetTypeID(positionValue) == AXValueGetTypeID(),
-              CFGetTypeID(sizeValue) == AXValueGetTypeID() else {
-            return nil
-        }
-
-        var origin = CGPoint.zero
-        var size = CGSize.zero
-        guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &origin),
-              AXValueGetValue(sizeValue as! AXValue, .cgSize, &size) else {
-            return nil
-        }
-        return CGRect(origin: origin, size: size)
+        let frame = WindowDiscoveryEngine.frame(of: windowElement)
+        return frame.isEmpty ? nil : frame
     }
 
     private func screen(forAXRect axRect: CGRect?, primaryScreenMaxY: CGFloat) -> NSScreen? {

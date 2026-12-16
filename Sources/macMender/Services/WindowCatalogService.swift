@@ -129,6 +129,8 @@ final class WindowCatalogService: WindowCatalogProviding {
 
     /// Public-API capture, used when the faster window-server capture is unavailable.
     private func screenCaptureKitThumbnails(for windows: [WindowSummary], maxSize: CGSize) async -> [WindowSummary.ID: NSImage] {
+        // Without permission this would raise the system's Screen Recording prompt every time.
+        guard CGPreflightScreenCaptureAccess() else { return [:] }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
             let captureWindowsByID = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })

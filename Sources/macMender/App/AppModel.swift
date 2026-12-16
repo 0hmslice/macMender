@@ -67,8 +67,12 @@ final class AppModel: ObservableObject {
         self.multitouchMiddleClick = multitouchMiddleClick
         self.globalHotkeys = globalHotkeys
         self.launcher = launcher ?? LauncherService(permissions: permissions, hotkey: globalHotkeys)
-        self.clipboard = clipboard ?? ClipboardHistoryService(hotkey: globalHotkeys, permissions: permissions)
+        self.clipboard = clipboard ?? ClipboardHistoryService(
+            hotkey: globalHotkeys,
+            historyURL: store.applicationSupportDirectory.appendingPathComponent("clipboard-history.json")
+        )
         bindChildChanges()
+        bindGlassTint()
         wireRuntimeHandlers()
         observeLifecycle()
     }
@@ -160,7 +164,12 @@ final class AppModel: ObservableObject {
             showSwitcher: { [weak self] in
                 guard let self else { return }
                 self.windowSwitcher.show(settings: self.activeProfile.windowSwitcher)
-            }
+            },
+            showLauncher: { [weak self] query in
+                self?.launcher.show()
+                self?.launcher.query = query
+            },
+            showClipboard: { [weak self] in self?.clipboard.show() }
         )
         #endif
     }
@@ -181,6 +190,11 @@ final class AppModel: ObservableObject {
         store.config.safeModeEnabled.toggle()
         store.save()
         updateRuntime()
+    }
+
+    func setGlassTint(_ amount: Double?) {
+        store.config.appBehavior.glassTint = amount.map(LiquidGlassTint.clamped)
+        store.save()
     }
 
     func setHideDockIcon(_ isHidden: Bool) {
@@ -465,6 +479,15 @@ final class AppModel: ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
         window.level = .normal
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Follows the setting wherever it changes: the slider, an import, or a reset.
+    private func bindGlassTint() {
+        store.$config
+            .map(\.appBehavior.glassTint)
+            .removeDuplicates()
+            .sink { LiquidGlassTint.apply($0) }
+            .store(in: &cancellables)
     }
 
     private func bindChildChanges() {

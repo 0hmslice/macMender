@@ -36,7 +36,7 @@ private struct ProtectionOverrideOnboardingGuide: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Allow \(appName) in 3 quick clicks")
                         .font(.headline)
-                    Text("macOS 27.3 shows a strong warning here because window snapping, Dock previews, and ⌥ Tab need to see and move windows across your apps. \(appName) runs 100% locally — nothing is recorded or sent off your Mac.")
+                    Text("macOS 27.3 shows a strong warning here because window snapping, Dock previews, and ⌥ Tab need to see and move windows across your apps. Everything \(appName) sees stays on this Mac.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

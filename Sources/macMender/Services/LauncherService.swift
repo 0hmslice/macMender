@@ -95,8 +95,8 @@ final class LauncherService: ObservableObject {
     private static let snapUpHotkeyID: UInt32 = 12
     private static let snapDownHotkeyID: UInt32 = 13
 
-    private static let panelWidth: CGFloat = 636
-    private static let panelHeight: CGFloat = 468
+    private static let panelWidth: CGFloat = 652
+    private static let panelHeight: CGFloat = 484
     private static let enabledDefaultsKey = "macMender.launcher.enabled"
     private static let launcherShortcutKey = "macMender.launcher.customShortcut"
     private static let snapLeftShortcutKey = "macMender.snap.leftShortcut"
@@ -143,6 +143,15 @@ final class LauncherService: ObservableObject {
             }
             .store(in: &cancellables)
 
+        NSWorkspace.shared.publisher(for: \.isVoiceOverEnabled)
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.syncHotkeys() }
+            }
+            .store(in: &cancellables)
+
         updateResults(resetSelection: true)
     }
 
@@ -152,8 +161,13 @@ final class LauncherService: ObservableObject {
     }
 
     func start() {
-        isRuntimeActive = true
         appCatalog.refreshIfNeeded()
+        // Called on every settings change; shortcuts that are already in place stay put.
+        let isUpToDate = isRuntimeActive
+            && isHotkeyRegistered == isEnabled
+            && areSnapHotkeysRegistered == snapHotkeysAllowed
+        guard !isUpToDate else { return }
+        isRuntimeActive = true
         syncHotkeys()
     }
 
@@ -235,7 +249,8 @@ final class LauncherService: ObservableObject {
         switch item {
         case .calculation(_, let result):
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(result, forType: .string)
+            // Thousands separators are for reading; pasted numbers should stay plain.
+            NSPasteboard.general.setString(result.replacingOccurrences(of: ",", with: ""), forType: .string)
             dismiss()
 
         case .openURL(_, let url):
@@ -255,9 +270,13 @@ final class LauncherService: ObservableObject {
                     self?.onOpenSettings?()
                 }
             case .lockScreen:
-                Self.lockScreen()
+                // Turning the display off only locks a Mac that asks for its password right away,
+                // so it is just the fallback.
+                if !PrivateWindowAPI.lockScreen() {
+                    Self.runPowerCommand("displaysleepnow")
+                }
             case .sleepMac:
-                Self.sleepMac()
+                Self.runPowerCommand("sleepnow")
             }
 
         case .clipboardSnippet(_, _, let content, _):
@@ -302,8 +321,7 @@ final class LauncherService: ObservableObject {
 
         case .webSearch(let searchQuery):
             dismiss()
-            if let encoded = searchQuery.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-               let url = URL(string: "https://www.google.com/search?q=\(encoded)") {
+            if let url = LauncherSearchEngine.webSearchURL(for: searchQuery) {
                 NSWorkspace.shared.open(url)
             }
         }
@@ -356,13 +374,13 @@ final class LauncherService: ObservableObject {
                 modifiers: launcherShortcut.carbonModifiers
             ) { [weak self] in
                 self?.toggle()
-            }
+            } && !launcherShortcut.isUsedByMacOS
         } else {
             hotkey.unregister(id: Self.launcherHotkeyID)
             isHotkeyRegistered = false
         }
 
-        if directSnapHotkeysEnabled {
+        if snapHotkeysAllowed {
             let leftOK = hotkey.register(id: Self.snapLeftHotkeyID, keyCode: snapLeftShortcut.keyCode, modifiers: snapLeftShortcut.carbonModifiers) { [weak self] in
                 self?.triggerDirectSnap(.leftHalf)
             }
@@ -379,6 +397,11 @@ final class LauncherService: ObservableObject {
         } else {
             unregisterSnapHotkeys()
         }
+    }
+
+    /// VoiceOver moves with ⌃⌥ and the arrow keys, so the snap shortcuts step aside while it is on.
+    private var snapHotkeysAllowed: Bool {
+        directSnapHotkeysEnabled && !NSWorkspace.shared.isVoiceOverEnabled
     }
 
     private func unregisterSnapHotkeys() {
@@ -447,7 +470,7 @@ final class LauncherService: ObservableObject {
         panel.isMovableByWindowBackground = false
 
         let rootView = LauncherPanelView(service: self)
-            .padding(24)
+            .padding(32)
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.frame = panel.contentView?.bounds ?? NSRect(x: 0, y: 0, width: Self.panelWidth, height: Self.panelHeight)
         hostingView.autoresizingMask = [.width, .height]
@@ -521,17 +544,10 @@ final class LauncherService: ObservableObject {
         }
     }
 
-    private static func lockScreen() {
+    private static func runPowerCommand(_ command: String) {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        task.arguments = ["displaysleepnow"]
-        try? task.run()
-    }
-
-    private static func sleepMac() {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        task.arguments = ["sleepnow"]
+        task.arguments = [command]
         try? task.run()
     }
 }

@@ -16,18 +16,18 @@ struct ClipboardSettingsView: View {
                     tint: SettingsSection.clipboard.tint
                 ) {
                     SettingsStatusBadge(title: badgeTitle, tone: statusTone)
-                    Button("Open Popover") {
+                    Button("Open Clipboard") {
                         clipboard.show()
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(isPaused)
+                    .disabled(isPaused || !clipboard.isEnabled)
                 }
             }
 
             Section {
                 SettingsToggle(
                     "Enable clipboard history",
-                    detail: "Tracks copied text and links locally using a coalesced background check, pausing during sleep.",
+                    detail: "Remembers the last 40 things you copy, plus any you pin.",
                     isOn: Binding(
                         get: { clipboard.isEnabled },
                         set: { clipboard.isEnabled = $0 }
@@ -35,8 +35,8 @@ struct ClipboardSettingsView: View {
                 )
 
                 SettingsRow(
-                    title: "Clipboard Shortcut",
-                    detail: "Click to record any modifier + key combination."
+                    title: "Shortcut",
+                    detail: "Click, then press the keys you want."
                 ) {
                     ShortcutRecorderButton(
                         shortcut: Binding(
@@ -50,12 +50,12 @@ struct ClipboardSettingsView: View {
             } header: {
                 Text("Activation")
             } footer: {
-                SettingsFooter("Automatically ignores concealed and transient copies from password managers. Selecting an item pastes directly into the active app when Accessibility is granted.")
+                SettingsFooter("History stays on this Mac, in a file only your account can open. Copies that password managers mark as private are skipped, but anything else you copy is kept until you clear it.")
             }
 
             Section {
                 if clipboard.entries.isEmpty {
-                    Text("No clipboard entries yet. Copy any text or link and it will appear here.")
+                    Text(clipboard.isEnabled ? "Nothing yet. Copy some text or a link and it appears here." : "Turn on clipboard history to start keeping what you copy.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 } else {
@@ -63,7 +63,7 @@ struct ClipboardSettingsView: View {
                         HStack(alignment: .center, spacing: 10) {
                             Image(systemName: entry.isPinned ? "pin.fill" : (entry.isURL ? "link" : "doc.text"))
                                 .font(.system(size: 12))
-                                .foregroundStyle(entry.isPinned ? .teal : .secondary)
+                                .foregroundStyle(entry.isPinned ? SettingsSection.clipboard.tint : .secondary)
                                 .frame(width: 18)
 
                             VStack(alignment: .leading, spacing: 2) {
@@ -111,7 +111,7 @@ struct ClipboardSettingsView: View {
                     }
                 }
             } header: {
-                Text("Recent & Pinned Entries")
+                Text("Recent and Pinned")
             }
         }
     }
@@ -120,7 +120,7 @@ struct ClipboardSettingsView: View {
         if isPaused { return "Clipboard history is paused" }
         if !clipboard.isEnabled { return "Clipboard history is off" }
         if clipboard.isHotkeyRegistered { return "Listening for \(clipboard.shortcut.displaySymbol)" }
-        return "Shortcut unavailable (\(clipboard.shortcut.displaySymbol))"
+        return "macOS already uses \(clipboard.shortcut.displaySymbol)"
     }
 
     private var badgeTitle: String {

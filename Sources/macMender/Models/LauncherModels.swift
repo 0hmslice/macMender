@@ -25,6 +25,19 @@ struct CustomHotkey: Codable, Equatable, Hashable, Sendable {
         return parts.isEmpty ? keyLabel : "\(parts) \(keyLabel)"
     }
 
+    /// Whether macOS itself uses this shortcut, as Spotlight does with ⌘ Space. Registering a
+    /// shortcut succeeds even then, so it has to be checked separately.
+    var isUsedByMacOS: Bool {
+        var list: Unmanaged<CFArray>?
+        guard CopySymbolicHotKeys(&list) == noErr,
+              let shortcuts = list?.takeRetainedValue() as? [[String: Any]] else { return false }
+        return shortcuts.contains { shortcut in
+            shortcut[kHISymbolicHotKeyEnabled as String] as? Bool == true
+                && (shortcut[kHISymbolicHotKeyCode as String] as? NSNumber)?.uint32Value == keyCode
+                && (shortcut[kHISymbolicHotKeyModifiers as String] as? NSNumber)?.uint32Value == carbonModifiers
+        }
+    }
+
     static func from(event: NSEvent) -> CustomHotkey? {
         from(keyCode: UInt32(event.keyCode), modifierFlags: event.modifierFlags)
     }
@@ -614,6 +627,22 @@ enum LauncherSearchEngine {
         return items
     }
 
+    static func webSearchURL(for query: String) -> URL? {
+        var components = URLComponents(string: "https://www.google.com/search")
+        components?.queryItems = [URLQueryItem(name: "q", value: query)]
+        // A literal + means a space in a query string, so "C++" needs it encoded too.
+        let encoded = components?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        components?.percentEncodedQuery = encoded
+        return components?.url
+    }
+
+    /// File extensions that look like web addresses, such as report.pdf or node.js.
+    private static let fileExtensions: Set<String> = [
+        "pdf", "txt", "rtf", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "key", "numbers",
+        "png", "jpg", "jpeg", "gif", "heic", "svg", "mov", "wav", "dmg", "pkg",
+        "js", "ts", "jsx", "tsx", "json", "html", "css", "swift", "java", "xml", "yml", "yaml"
+    ]
+
     /// Zero-regex URL detector for clean domain inputs (e.g. "github.com", "https://apple.com").
     static func parseDirectURLIfApplicable(_ input: String) -> URL? {
         let bytes = Array(input.utf8)
@@ -651,6 +680,9 @@ enum LauncherSearchEngine {
         if let lastDot = hostBytes.lastIndex(of: 0x2E) {
             let tld = hostBytes[(lastDot + 1)..<hostBytes.endIndex]
             guard tld.count >= 2, tld.allSatisfy({ ($0 >= 0x61 && $0 <= 0x7A) || ($0 >= 0x41 && $0 <= 0x5A) }) else {
+                return nil
+            }
+            if slashIndex == bytes.count, fileExtensions.contains(String(decoding: tld, as: UTF8.self).lowercased()) {
                 return nil
             }
         }
@@ -753,7 +785,7 @@ enum LauncherSearchEngine {
             default: return nil
             }
         }
-        guard hasOperator && hasDigit else { return nil }
+        guard hasOperator && hasDigit, !looksLikeDateOrPhoneNumber(bytes) else { return nil }
 
         var parser = MathParser(bytes: bytes)
         guard let value = parser.parseExpression(), parser.isAtEnd, value.isFinite else {
@@ -763,22 +795,22 @@ enum LauncherSearchEngine {
         return formatMathResult(value)
     }
 
+    /// 2026-12-15 and 416-555-0199 are not subtractions; 10 - 3 - 2 is.
+    private static func looksLikeDateOrPhoneNumber(_ bytes: [UInt8]) -> Bool {
+        let groups = bytes.split(separator: 0x2D, omittingEmptySubsequences: false)
+        return groups.count >= 3
+            && groups.allSatisfy { !$0.isEmpty && $0.allSatisfy { (0x30...0x39).contains($0) } }
+            && groups.contains { $0.count >= 3 || $0.first == 0x30 }
+    }
+
     private static func formatMathResult(_ value: Double) -> String {
         let normalized = value == 0 ? 0.0 : value // avoid "-0"
         let rounded = normalized.rounded()
-        if abs(normalized - rounded) < 1e-9, abs(rounded) < 1e15 {
+        if abs(normalized - rounded) < 1e-9, abs(rounded) < 1e15, rounded != 0 || normalized == 0 {
             let intVal = Int64(rounded)
             return formatGroupedInteger(intVal)
         }
-        let formatted = String(format: "%.6f", normalized)
-        var end = formatted.endIndex
-        while end > formatted.startIndex && formatted[formatted.index(before: end)] == "0" {
-            end = formatted.index(before: end)
-        }
-        if end > formatted.startIndex && formatted[formatted.index(before: end)] == "." {
-            end = formatted.index(before: end)
-        }
-        return String(formatted[..<end])
+        return String(format: "%.10g", normalized)
     }
 
     private static func formatGroupedInteger(_ value: Int64) -> String {

@@ -39,6 +39,13 @@ struct GeneralSettingsView: View {
                 SettingsFooter("These settings apply to every profile.")
             }
 
+            if LiquidGlassTint.isAdjustable {
+                LiquidGlassSettings(tint: Binding(
+                    get: { appModel.store.config.appBehavior.glassTint },
+                    set: { appModel.setGlassTint($0) }
+                ))
+            }
+
             Section("About") {
                 LabeledContent("Version", value: Self.versionDescription)
                 Link(destination: URL(string: "https://github.com/0hmslice/macMender/releases")!) {

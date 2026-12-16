@@ -4,7 +4,6 @@ import Carbon
 import Foundation
 import SwiftUI
 
-
 struct ClipboardEntry: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let content: String
@@ -28,9 +27,36 @@ struct ClipboardEntry: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-/// Lightweight, local-only Windows 11 (Win+V)-style clipboard history.
-/// Uses a coalesced changeCount timer (0.65s + 0.2s tolerance), skips concealed/password-manager
-/// pasteboard items, caps memory footprint, and pastes directly into the active app.
+/// Reads and writes the history as a file that only the current user can open.
+struct ClipboardHistoryStore {
+    let url: URL
+
+    func load() -> [ClipboardEntry] {
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([ClipboardEntry].self, from: data)) ?? []
+    }
+
+    func save(_ entries: [ClipboardEntry]) {
+        let fileManager = FileManager.default
+        guard !entries.isEmpty else {
+            try? fileManager.removeItem(at: url)
+            return
+        }
+        guard let data = try? JSONEncoder().encode(entries) else { return }
+        try? fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Created with its permissions first, so the contents are never readable by others.
+        if !fileManager.fileExists(atPath: url.path) {
+            fileManager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        try? data.write(to: url)
+    }
+}
+
+/// A local history of copied text, pasted into the active app from a floating panel.
+///
+/// Off until the person turns it on, because it keeps what they copy. Copies that password
+/// managers mark as concealed are skipped, and the history is a file only this user can read.
+/// macOS does not announce clipboard changes, so a tolerant timer compares a change counter.
 @MainActor
 final class ClipboardHistoryService: ObservableObject {
     @Published var isEnabled: Bool {
@@ -65,8 +91,8 @@ final class ClipboardHistoryService: ObservableObject {
     @Published private(set) var isHotkeyRegistered: Bool = false
     @Published private(set) var focusRequestID: Int = 0
 
+    private let store: ClipboardHistoryStore
     private let hotkey: GlobalHotkeyService
-    private let permissions: PermissionService
     private var pollTimer: Timer?
     private var lastObservedChangeCount: Int
     private var lastSelfWrittenChangeCount: Int = -1
@@ -79,7 +105,6 @@ final class ClipboardHistoryService: ObservableObject {
     private static let maxCharactersPerEntry = 8_192
     private static let enabledKey = "macMender.clipboard.enabled"
     private static let customShortcutKey = "macMender.clipboard.customShortcut"
-    private static let entriesKey = "macMender.clipboard.entries"
 
     static let concealedTypes: Set<NSPasteboard.PasteboardType> = [
         NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
@@ -88,20 +113,13 @@ final class ClipboardHistoryService: ObservableObject {
         NSPasteboard.PasteboardType("com.agilebits.onepassword")
     ]
 
-    init(
-        hotkey: GlobalHotkeyService,
-        permissions: PermissionService
-    ) {
+    init(hotkey: GlobalHotkeyService, historyURL: URL) {
+        self.store = ClipboardHistoryStore(url: historyURL)
         self.hotkey = hotkey
-        self.permissions = permissions
         self.lastObservedChangeCount = NSPasteboard.general.changeCount
 
         let defaults = UserDefaults.standard
-        if defaults.object(forKey: Self.enabledKey) != nil {
-            self.isEnabled = defaults.bool(forKey: Self.enabledKey)
-        } else {
-            self.isEnabled = true
-        }
+        self.isEnabled = defaults.bool(forKey: Self.enabledKey)
         if let data = defaults.data(forKey: Self.customShortcutKey),
            let saved = try? JSONDecoder().decode(CustomHotkey.self, from: data) {
             self.shortcut = saved
@@ -109,7 +127,7 @@ final class ClipboardHistoryService: ObservableObject {
             self.shortcut = .defaultClipboard
         }
 
-        loadPersistedEntries()
+        entries = store.load()
     }
 
     var filteredEntries: [ClipboardEntry] {
@@ -197,6 +215,10 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     func paste(_ entry: ClipboardEntry) {
+        #if DEBUG
+        // A panel shown for a screenshot must never touch the clipboard or type into whatever the person is using.
+        guard ProcessInfo.processInfo.environment["MACMENDER_PREVIEW_SNAPSHOT"] == nil else { return }
+        #endif
         writeToPasteboard(entry.content)
         promoteToTop(entry)
         dismiss()
@@ -208,6 +230,10 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     func pasteText(_ text: String) {
+        #if DEBUG
+        // A panel shown for a screenshot must never touch the clipboard or type into whatever the person is using.
+        guard ProcessInfo.processInfo.environment["MACMENDER_PREVIEW_SNAPSHOT"] == nil else { return }
+        #endif
         writeToPasteboard(text)
         if let existing = entries.first(where: { $0.content == text }) {
             promoteToTop(existing)
@@ -250,7 +276,7 @@ final class ClipboardHistoryService: ObservableObject {
             modifiers: shortcut.carbonModifiers
         ) { [weak self] in
             self?.toggle()
-        }
+        } && !shortcut.isUsedByMacOS
     }
 
     private func startPolling() {
@@ -340,23 +366,14 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private func persistEntries() {
-        if let data = try? JSONEncoder().encode(entries) {
-            UserDefaults.standard.set(data, forKey: Self.entriesKey)
-        }
-    }
-
-    private func loadPersistedEntries() {
-        guard let data = UserDefaults.standard.data(forKey: Self.entriesKey),
-              let decoded = try? JSONDecoder().decode([ClipboardEntry].self, from: data) else {
-            return
-        }
-        entries = decoded
+        store.save(entries)
     }
 
     private func ensurePanel() -> ClipboardPopoverPanel {
         if let panel { return panel }
 
-        let size = CGSize(width: 404, height: 460)
+        // Includes room around the glass for its shadow.
+        let size = CGSize(width: 432, height: 488)
         let panel = ClipboardPopoverPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -372,7 +389,7 @@ final class ClipboardHistoryService: ObservableObject {
         panel.hidesOnDeactivate = false
 
         let rootView = ClipboardHistoryView(service: self)
-            .padding(18)
+            .padding(32)
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.frame = NSRect(origin: .zero, size: size)
         hostingView.autoresizingMask = [.width, .height]
@@ -400,7 +417,7 @@ final class ClipboardHistoryService: ObservableObject {
 
         let size = panel.frame.size
         var x = (pointer.x - size.width / 2).rounded()
-        var y = (pointer.y - size.height + 28).rounded()
+        var y = (pointer.y - size.height + 42).rounded()
         x = max(visible.minX + 10, min(x, visible.maxX - size.width - 10))
         y = max(visible.minY + 10, min(y, visible.maxY - size.height - 10))
         panel.setFrameOrigin(CGPoint(x: x, y: y))

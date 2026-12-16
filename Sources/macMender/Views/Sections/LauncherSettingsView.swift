@@ -13,7 +13,7 @@ struct LauncherSettingsView: View {
             Section {
                 SettingsRow(
                     title: statusTitle,
-                    detail: "\(launcher.appCatalog.apps.count) applications indexed · \(WindowSnapAction.allCases.count) window snap commands",
+                    detail: "\(launcher.appCatalog.apps.count) apps ready to search",
                     systemImage: SettingsSection.launcher.symbolName,
                     tint: SettingsSection.launcher.tint
                 ) {
@@ -28,8 +28,8 @@ struct LauncherSettingsView: View {
 
             Section {
                 SettingsToggle(
-                    "Enable global launcher shortcut",
-                    detail: "Uses Carbon's RegisterEventHotKey so it works globally without triggering Input Monitoring prompts.",
+                    "Enable the launcher shortcut",
+                    detail: "Opens the launcher from any app.",
                     isOn: Binding(
                         get: { launcher.isEnabled },
                         set: { launcher.isEnabled = $0 }
@@ -37,8 +37,8 @@ struct LauncherSettingsView: View {
                 )
 
                 SettingsRow(
-                    title: "Launcher Shortcut",
-                    detail: "Click to record any modifier + key combination."
+                    title: "Shortcut",
+                    detail: "Click, then press the keys you want. Escape cancels."
                 ) {
                     ShortcutRecorderButton(
                         shortcut: Binding(
@@ -50,14 +50,14 @@ struct LauncherSettingsView: View {
                     )
                 }
             } header: {
-                Text("Launcher Activation")
+                Text("Launcher")
             } footer: {
-                SettingsFooter("Click any shortcut box and press a modifier + key combination. Press Escape to cancel.")
+                SettingsFooter("Type part of a name or its initials. Sums, web addresses, and window commands work too.")
             }
 
             Section {
                 SettingsRow(
-                    title: "Step 1: Free up ⌘ Space in macOS",
+                    title: "1. Free up ⌘ Space",
                     detail: "Open Keyboard Settings → Keyboard Shortcuts → Spotlight, then uncheck \"Show Spotlight search\" (or remap it).",
                     systemImage: "keyboard",
                     tint: .blue
@@ -70,10 +70,10 @@ struct LauncherSettingsView: View {
                 }
 
                 SettingsRow(
-                    title: "Step 2: Bind macMender to ⌘ Space",
+                    title: "2. Give it to macMender",
                     detail: spotlightSwitchDetail,
                     systemImage: "command",
-                    tint: .mint
+                    tint: SettingsSection.launcher.tint
                 ) {
                     if isUsingCommandSpace && launcher.isHotkeyRegistered {
                         SettingsStatusBadge(title: "Active on ⌘ Space", tone: .active)
@@ -93,8 +93,8 @@ struct LauncherSettingsView: View {
 
             Section {
                 SettingsToggle(
-                    "Direct window snap hotkeys",
-                    detail: "Snap the active window (including macMender's own window) instantly without opening the launcher.",
+                    "Snap windows with the keyboard",
+                    detail: "Arrange the window in front without opening the launcher.",
                     isOn: Binding(
                         get: { launcher.directSnapHotkeysEnabled },
                         set: { launcher.directSnapHotkeysEnabled = $0 }
@@ -146,23 +146,23 @@ struct LauncherSettingsView: View {
                 }
 
                 SettingsToggle(
-                    "Windows-style Snap Assist",
-                    detail: "After snapping to the left or right half, show open windows on the opposite side so you can pick a split partner in one click or keypress.",
+                    "Snap Assist",
+                    detail: "After you snap a window to one half, choose another to fill the other half.",
                     isOn: Binding(
                         get: { launcher.snapAssistEnabled },
                         set: { launcher.snapAssistEnabled = $0 }
                     )
                 )
             } header: {
-                Text("Window Snapping & Snap Assist")
+                Text("Window Snapping")
             } footer: {
-                SettingsFooter("Snap Assist discards window thumbnails as soon as it closes so idle memory stays near zero.")
+                SettingsFooter("The launcher also has top and bottom halves, quarters, and center. These shortcuts turn off while VoiceOver is on, because it uses the same keys.")
             }
 
             Section {
                 PermissionSettingsRow(
-                    title: "Accessibility",
-                    detail: "Required to resize and position other apps' windows without stealing focus.",
+                    title: AppIdentity.accessibilityPermissionTitle,
+                    detail: "Needed to move and resize other apps' windows.",
                     systemImage: "hand.raised.fill",
                     tint: .green,
                     state: appModel.permissions.accessibility,
@@ -176,7 +176,7 @@ struct LauncherSettingsView: View {
             Section {
                 SettingsRow(
                     title: "Installed Applications",
-                    detail: "Scans /Applications, /System/Applications, CoreServices, Cryptexes, and ~/Applications.",
+                    detail: "Searches the Applications folders. Scan again after installing something new.",
                     systemImage: "square.grid.2x2.fill",
                     tint: .blue
                 ) {
@@ -187,23 +187,6 @@ struct LauncherSettingsView: View {
                 }
             } header: {
                 Text("App Search")
-            } footer: {
-                SettingsFooter("Supports fuzzy matching, initials (e.g. \"vsc\" or \"am\"), running-app prioritization, usage ranking, and inline math.")
-            }
-
-            Section {
-                ForEach(WindowSnapAction.allCases) { action in
-                    SettingsRow(
-                        title: action.title,
-                        detail: action.subtitle,
-                        systemImage: action.symbolName,
-                        tint: .accentColor
-                    ) {
-                        EmptyView()
-                    }
-                }
-            } header: {
-                Text("Window Snapping Commands")
             }
         }
     }
@@ -219,7 +202,7 @@ struct LauncherSettingsView: View {
             return "macMender is active on ⌘ Space."
         }
         if isUsingCommandSpace && !launcher.isHotkeyRegistered {
-            return "⌘ Space is still reserved by Spotlight or another app. Free it in Keyboard Settings, then click Retry."
+            return "Spotlight still uses ⌘ Space. Turn that off in Keyboard Settings, then click Retry."
         }
         return "Switch macMender's launcher shortcut to ⌘ Space once Spotlight is disabled."
     }
@@ -228,7 +211,7 @@ struct LauncherSettingsView: View {
         if isPaused { return "Launcher is paused" }
         if !launcher.isEnabled { return "Launcher shortcut is off" }
         if launcher.isHotkeyRegistered { return "Listening for \(launcher.launcherShortcut.displaySymbol)" }
-        return "Shortcut unavailable (\(launcher.launcherShortcut.displaySymbol))"
+        return "macOS already uses \(launcher.launcherShortcut.displaySymbol)"
     }
 
     private var badgeTitle: String {

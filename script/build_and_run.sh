@@ -2,8 +2,16 @@
 set -euo pipefail
 
 MODE="${1:-run}"
-APP_NAME="macMender"
-BUNDLE_ID="com.ryan.macMender"
+EXECUTABLE="macMender"
+# BUILD_VARIANT=dev makes "macMender Dev", which keeps its own settings and permissions and can
+# be installed beside the released app.
+if [[ "${BUILD_VARIANT:-}" == "dev" ]]; then
+  APP_NAME="macMender Dev"
+  BUNDLE_ID="${BUNDLE_ID:-com.ryan.macMender.dev}"
+else
+  APP_NAME="macMender"
+  BUNDLE_ID="${BUNDLE_ID:-com.ryan.macMender}"
+fi
 MIN_SYSTEM_VERSION="14.0"
 ICON_NAME="AppIcon.icns"
 ICON_BUNDLE_NAME="AppIcon"
@@ -55,7 +63,7 @@ if [[ "$MODE" != "--build-only" && "$MODE" != "build-only" ]]; then
 fi
 
 swift build $SWIFT_BUILD_ARGS
-BUILD_BINARY="$(swift build $SWIFT_BUILD_ARGS --show-bin-path)/$APP_NAME"
+BUILD_BINARY="$(swift build $SWIFT_BUILD_ARGS --show-bin-path)/$EXECUTABLE"
 BUILD_PRODUCTS_DIR="$(swift build $SWIFT_BUILD_ARGS --show-bin-path)"
 
 rm -rf "$APP_BUNDLE"
@@ -136,7 +144,7 @@ case "$MODE" in
     open_app
     ;;
   --fresh|fresh)
-    CONFIG_DIR="$HOME/Library/Application Support/macMender"
+    CONFIG_DIR="$HOME/Library/Application Support/${APP_NAME/ /-}"
     BACKUP_DIR="$CONFIG_DIR.backup.$(date +%Y%m%d%H%M%S)"
     if [[ -d "$CONFIG_DIR" ]]; then
       mv "$CONFIG_DIR" "$BACKUP_DIR"

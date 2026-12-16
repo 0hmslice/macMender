@@ -33,7 +33,7 @@ struct ClipboardHistoryView: View {
         HStack(spacing: 8) {
             Image(systemName: "doc.on.clipboard.fill")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.teal)
+                .foregroundStyle(SettingsSection.clipboard.tint)
             Text("Clipboard")
                 .font(.system(size: 13, weight: .semibold))
             Spacer()
@@ -145,7 +145,7 @@ struct ClipboardHistoryView: View {
                         if entry.isPinned {
                             Image(systemName: "pin.fill")
                                 .font(.system(size: 9))
-                                .foregroundStyle(.teal)
+                                .foregroundStyle(SettingsSection.clipboard.tint)
                         }
                         if entry.isURL {
                             Text("Link")
@@ -173,7 +173,7 @@ struct ClipboardHistoryView: View {
                 } label: {
                     Image(systemName: entry.isPinned ? "pin.slash" : "pin")
                         .font(.system(size: 11))
-                        .foregroundStyle(entry.isPinned ? .teal : .secondary)
+                        .foregroundStyle(entry.isPinned ? SettingsSection.clipboard.tint : .secondary)
                 }
                 .buttonStyle(.plain)
                 .help(entry.isPinned ? "Unpin" : "Pin")
@@ -217,7 +217,7 @@ struct ClipboardHistoryView: View {
             Spacer()
             Text("↑ ↓ select · ↵ paste · esc close")
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

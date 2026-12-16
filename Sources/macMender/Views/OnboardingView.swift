@@ -104,14 +104,14 @@ struct OnboardingView: View {
                 tint: SettingsSection.windowSwitcher.tint
             ) { EmptyView() }
             SettingsRow(
-                title: "Quick Launcher & Snap Assist",
-                detail: "Launch apps, run math, and snap windows side-by-side with a Windows-style split picker.",
+                title: "Launcher & Window Snapping",
+                detail: "Open apps, do quick sums, and place windows side by side from the keyboard.",
                 systemImage: SettingsSection.launcher.symbolName,
                 tint: SettingsSection.launcher.tint
             ) { EmptyView() }
             SettingsRow(
                 title: "Clipboard History",
-                detail: "Recall, pin, and instant-paste recent copies from a lightweight floating popover.",
+                detail: "Find something you copied earlier and paste it again.",
                 systemImage: SettingsSection.clipboard.symbolName,
                 tint: SettingsSection.clipboard.tint
             ) { EmptyView() }
@@ -148,8 +148,8 @@ struct OnboardingView: View {
                 isOn: appModel.profileBinding(\.windowSwitcher.enabled)
             )
             SettingsToggle(
-                "Quick Launcher & Window Snapping",
-                detail: "Open apps and clipboard with \(appModel.launcher.launcherShortcut.displaySymbol), and snap windows with Snap Assist.",
+                "Launcher & Window Snapping",
+                detail: "Open apps with \(appModel.launcher.launcherShortcut.displaySymbol), and arrange windows with ⌃ ⌥ and the arrow keys.",
                 isOn: Binding(
                     get: { appModel.launcher.isEnabled },
                     set: {
@@ -160,7 +160,7 @@ struct OnboardingView: View {
             )
             SettingsToggle(
                 "Clipboard History",
-                detail: "Open recent copies anywhere with \(appModel.clipboard.shortcut.displaySymbol).",
+                detail: "Keeps what you copy on this Mac. Open it with \(appModel.clipboard.shortcut.displaySymbol).",
                 isOn: Binding(
                     get: { appModel.clipboard.isEnabled },
                     set: { appModel.clipboard.isEnabled = $0 }
@@ -268,10 +268,10 @@ struct OnboardingView: View {
                 tip("Hold ⌥ and press Tab", "Keep pressing Tab to move through windows; release ⌥ to switch.", .windowSwitcher)
             }
             if appModel.launcher.isEnabled {
-                tip("Press \(appModel.launcher.launcherShortcut.displaySymbol) for Quick Launcher", "Open your top apps, search clipboard or math, or switch to ⌘ Space in Launcher & Snapper.", .launcher)
+                tip("Press \(appModel.launcher.launcherShortcut.displaySymbol) for the launcher", "To use ⌘ Space instead, open Launcher & Snapping in settings.", .launcher)
             }
             if appModel.clipboard.isEnabled {
-                tip("Press \(appModel.clipboard.shortcut.displaySymbol) for Clipboard History", "Pick any recent copy to paste it right into your active app.", .clipboard)
+                tip("Press \(appModel.clipboard.shortcut.displaySymbol) for your clipboard history", "Choose something you copied earlier to paste it.", .clipboard)
             }
             if appModel.activeProfile.isThreeFingerTapEnabled {
                 tip("Tap a link with three fingers", "It opens in a new tab, just like a middle click.", .input)

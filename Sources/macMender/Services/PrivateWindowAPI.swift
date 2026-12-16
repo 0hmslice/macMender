@@ -48,6 +48,21 @@ enum PrivateWindowAPI {
     private static let axGetWindow = resolve("_AXUIElementGetWindow", as: AXGetWindowFn.self)
     private static let axCreateWithRemoteToken = resolve("_AXUIElementCreateWithRemoteToken", as: AXCreateWithRemoteTokenFn.self)
 
+    private typealias LockScreenFn = @convention(c) () -> Int32
+    private static let lockScreenImmediately: LockScreenFn? = {
+        _ = dlopen("/System/Library/PrivateFrameworks/login.framework/login", RTLD_LAZY)
+        return resolve("SACLockScreenImmediate", as: LockScreenFn.self)
+    }()
+
+    static var canLockScreen: Bool { lockScreenImmediately != nil }
+
+    /// Locks the session at once, like the Apple menu's Lock Screen.
+    @discardableResult
+    static func lockScreen() -> Bool {
+        guard let lockScreenImmediately else { return false }
+        return lockScreenImmediately() == 0
+    }
+
     static var canFocusSingleWindow: Bool {
         getProcessForPID != nil && setFrontProcess != nil && postEventRecord != nil
     }
