@@ -46,14 +46,16 @@ struct ControlPanelView: View {
     }
 
     private var grid: some View {
-        VStack(spacing: 16) {
-            ControlPanelGrid(items: items.filter { isAvailable($0.control) }) { item in
-                view(for: item)
-                    .controlPanelGlass(radius: item.radius, id: item.control.rawValue, in: glass)
-                    .contextMenu { menu(for: item) }
-            }
+        let tiles = ControlPanelGrid(items: items.filter { isAvailable($0.control) }) { item in
+            view(for: item)
+                .controlPanelGlass(radius: item.radius, id: item.control.rawValue, in: glass)
+                .contextMenu { menu(for: item) }
+        }
+        return VStack(spacing: 16) {
+            tiles
             ControlPanelPill("Edit Controls") { animate { isEditing = true } }
                 .controlPanelGlass(radius: ControlPanelPill.height / 2, id: "edit", in: glass)
+                .modifier(ControlPanelRowEntrance(row: tiles.layout.rowCount))
         }
     }
 

@@ -5,13 +5,16 @@ struct ControlPanelGrid<Content: View>: View {
     var items: [ControlPanelItem]
     @ViewBuilder var content: (ControlPanelItem) -> Content
 
+    var layout: ControlPanelLayout { ControlPanelLayout(items) }
+
     var body: some View {
-        let layout = ControlPanelLayout(items)
+        let layout = self.layout
         ZStack(alignment: .topLeading) {
             ForEach(items) { item in
                 if let frame = layout.frames[item.control] {
                     content(item)
                         .frame(width: frame.width, height: frame.height)
+                        .modifier(ControlPanelRowEntrance(row: Int(frame.minY / (ControlPanelLayout.cell + ControlPanelLayout.gap))))
                         .offset(x: frame.minX, y: frame.minY)
                 }
             }

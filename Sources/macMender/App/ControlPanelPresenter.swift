@@ -13,6 +13,14 @@ final class ControlPanelPresenter {
     /// controls open.
     private static let maximumHeight: CGFloat = 780
 
+    private let width: CGFloat
+    private let accessibilityLabel: String
+
+    init(width: CGFloat = ControlPanelLayout.width, accessibilityLabel: String = "Controls") {
+        self.width = width
+        self.accessibilityLabel = accessibilityLabel
+    }
+
     var onOpen: (() -> Void)?
     var onClose: (() -> Void)?
     private var panel: ControlPanelWindow?
@@ -26,7 +34,6 @@ final class ControlPanelPresenter {
             close()
         } else if Date().timeIntervalSince(lastClose) > 0.4 {
             // The same click can already have closed the panel, because it landed outside it.
-            onOpen?()
             show(content, below: anchor, on: screen)
         }
     }
@@ -47,13 +54,14 @@ final class ControlPanelPresenter {
         onClose?()
     }
 
-    private func show(_ content: some View, below anchor: NSRect, on screen: NSScreen?) {
-        guard let screen = screen ?? NSScreen.main else { return }
+    func show(_ content: some View, below anchor: NSRect, on screen: NSScreen?) {
+        guard panel == nil, let screen = screen ?? NSScreen.main else { return }
+        onOpen?()
         let margin = Self.shadowMargin
-        let x = min(anchor.minX - 10, screen.frame.maxX - ControlPanelLayout.width - Self.edgeMargin)
+        let x = min(anchor.minX - 10, screen.frame.maxX - width - Self.edgeMargin)
         let top = min(anchor.minY, screen.visibleFrame.maxY) - Self.menuBarGap
         let height = min(Self.maximumHeight, top - screen.visibleFrame.minY - Self.edgeMargin)
-        let size = NSSize(width: ControlPanelLayout.width + margin * 2, height: height + margin * 2)
+        let size = NSSize(width: width + margin * 2, height: height + margin * 2)
         let origin = NSPoint(x: max(screen.frame.minX + Self.edgeMargin, x) - margin, y: top + margin - size.height)
 
         let panel = ControlPanelWindow(
@@ -72,10 +80,11 @@ final class ControlPanelPresenter {
         panel.onCancel = { [weak self] in self?.close() }
         let shade = ControlPanelShade(around: panel.frame)
         panel.contentView = NSHostingView(rootView: content
+            .modifier(ControlPanelEntrance(anchor: UnitPoint(x: (anchor.midX - origin.x - margin) / width, y: 0)))
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shade.cover(height: $0, below: margin) }
             .padding(margin)
             .frame(width: size.width, height: size.height, alignment: .top))
-        panel.setAccessibilityLabel("Controls")
+        panel.setAccessibilityLabel(accessibilityLabel)
 
         self.panel = panel
         self.shade = shade

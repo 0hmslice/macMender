@@ -11,6 +11,7 @@ struct ControlPanelLayoutTests {
     @Test func theDefaultPanelFillsFiveRowsWithoutGaps() {
         let layout = ControlPanelLayout(ControlPanelItem.default)
         #expect(layout.frames.count == ControlPanelItem.default.count)
+        #expect(layout.rowCount == 5)
         #expect(layout.height == 5 * ControlPanelLayout.cell + 4 * ControlPanelLayout.gap)
         let area = layout.frames.values.reduce(0) { $0 + $1.width + ControlPanelLayout.gap }
         #expect(area == 5 * (ControlPanelLayout.width + ControlPanelLayout.gap))
@@ -20,6 +21,7 @@ struct ControlPanelLayoutTests {
         let layout = ControlPanelLayout(items(.wifi, .sound, .darkMode, wide: [.wifi]))
         let wifi = try #require(layout.frames[.wifi])
         let darkMode = try #require(layout.frames[.darkMode])
+        #expect(layout.rowCount == 2)
         #expect(darkMode.minY == wifi.minY)
         #expect(darkMode.minX > wifi.maxX)
     }

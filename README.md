@@ -33,9 +33,24 @@
 <p align="center">Free and open source. No account, no analytics, no subscription.</p>
 
 > [!NOTE]
-> **New in v0.30.0:** a control panel you arrange yourself, a volume slider for each app, compact menu bar icons, a new welcome tour, and a new icon. [See what changed](https://github.com/0hmslice/macMender/releases/tag/v0.30.0)
+> **New in v0.31.0** — Quick Controls and the control panel now share the same Liquid Glass and open with a ripple from the menu bar. [Release notes](https://github.com/0hmslice/macMender/releases/tag/v0.31.0)
 
 ## Features
+
+### Two ways to get things done from the menu bar
+
+<table>
+  <tr>
+    <td width="55%" valign="top"><img src=".github/assets/v0.31.0/quick-controls.png" alt="Quick Controls with Launcher and Clipboard first, four feature switches, window arrangement buttons, Keep Awake, Settings and Quit"></td>
+    <td width="45%" valign="top"><img src=".github/assets/v0.31.0/control-panel.png" alt="The control panel with Wi-Fi, Bluetooth, battery, Keep Awake, display brightness, sound and four round controls"></td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>Click the M for Quick Controls</strong><br>Open the launcher or clipboard, switch features on and off, arrange the front window, or keep your Mac awake. Settings and Quit sit just below the tiles.</td>
+    <td valign="top"><strong>Click the status icons for the control panel</strong><br>Turn on the Wi-Fi, sound and battery group in <strong>Settings → Menu Bar</strong>. Click it to open your controls, or scroll over the speaker to change the volume.</td>
+  </tr>
+</table>
+
+Both panels expand from the icon you clicked. The tiles settle into place row by row, even after you rearrange them. With **Reduce Motion** enabled, the controls appear in place.
 
 ### See every window from the Dock
 
@@ -46,16 +61,14 @@ Rest the pointer on a Dock icon to see all of that app's windows, live, includin
 - **Arrange.** Right-click a preview to send the window to half the screen, the center, or the next display.
 - **Drop into the right window.** Drag a file onto a Dock icon, then rest on a preview to bring that window forward.
 
-### A control panel that is yours
+### Arrange your controls and mix audio
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src=".github/assets/v0.30.0/control-panel.png" alt="The control panel: Wi-Fi, Bluetooth, battery, Keep Awake, display, and sound controls in clear Liquid Glass, with round buttons for Dark Mode, Night Shift, microphone, and screenshots"></td>
-    <td width="50%" valign="top"><img src=".github/assets/v0.30.0/app-volumes.png" alt="The Sound control open, with the Mac's volume at the top and separate sliders for two apps"><br><br><strong>A volume for every app</strong><br>Turn the music down without touching the call. Your Mac's volume stays on top, and each app that is playing gets a slider of its own.<br><br><strong>Arranged your way</strong><br>Add, remove, resize, and drag the controls. Put the launcher, clipboard, or lock screen next to Wi-Fi and Bluetooth.</td>
+    <td width="50%" valign="top"><img src=".github/assets/v0.30.0/edit-controls.png" alt="Editing the control panel with buttons to resize, remove and add controls"></td>
+    <td width="50%" valign="top"><img src=".github/assets/v0.30.0/app-volumes.png" alt="The Sound control with separate sliders for the Mac and two apps"><br><br><strong>A volume for every app</strong><br>Open Sound to turn the music down without touching the call. Your Mac's volume stays on top, and each app playing audio gets its own slider.<br><br><strong>Choose what goes where</strong><br>Click Edit Controls to add, remove, resize or drag tiles. Put the launcher, clipboard or lock screen next to Wi-Fi and Bluetooth.</td>
   </tr>
 </table>
-
-macMender can show Wi-Fi, sound, and battery as one compact group, with the spacing you choose. Click it for the panel, or scroll over the speaker to change the volume. Turn it on in **Settings → Menu Bar**, which also helps you hide Apple's own icons to get the space back.
 
 ### Switch windows, not just apps
 
@@ -88,19 +101,6 @@ Hold **⌥** and press **Tab** to see every open window, then release to switch.
 
 The launcher adds quarters, top and bottom halves, and center.
 
-### Everything else, one click away
-
-<table>
-  <tr>
-    <td width="44%" valign="top"><img src=".github/assets/v0.30.0/quick-controls.png" alt="The macMender menu: Launcher and Clipboard, four feature switches, buttons that arrange a window, and Keep Awake"></td>
-    <td width="56%" valign="top"><img src=".github/assets/v0.30.0/overview.jpg" alt="The Overview page: each feature with its status and a switch"></td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>The macMender menu</strong><br>Open the launcher or clipboard, switch features on and off, arrange the window in front, or keep your Mac awake.</td>
-    <td valign="top"><strong>Settings that make sense</strong><br>One page for each feature, built with Apple's Liquid Glass.</td>
-  </tr>
-</table>
-
 ### Choose your glass
 
 <p align="center">
@@ -108,7 +108,7 @@ The launcher adds quarters, top and bottom halves, and center.
 </p>
 <p align="center"><em>Clear, half tinted, and fully tinted</em></p>
 
-This is Apple's own Liquid Glass, with a slider just for macMender. Let more of your desktop through or make the panels easier to read, and the sidebar, previews, switcher, launcher, clipboard, control panel, and macMender menu all follow. It matches your macOS setting until you move it. Left clear, the control panel looks just like Control Center. The slider needs macOS 27.
+On macOS 27, use the **Liquid Glass** slider in **Settings → General** to let more of your desktop through or darken the glass for easier reading. It adjusts both menu bar panels, the sidebar, Dock previews, the switcher, the launcher and clipboard history.
 
 ### And the small things
 
@@ -134,7 +134,7 @@ This is Apple's own Liquid Glass, with a slider just for macMender. Let more of 
     <td><img src=".github/assets/v0.30.0/general.jpg" alt="General settings with the Liquid Glass slider and a live sample"></td>
   </tr>
 </table>
-<p align="center"><img src=".github/assets/v0.30.0/edit-controls.png" width="372" alt="Editing the control panel: each control has buttons to remove or resize it, and more controls can be added below"></p>
+<p align="center"><img src=".github/assets/v0.30.0/overview.jpg" width="720" alt="Overview showing each feature with its status and a switch"></p>
 </details>
 
 ## Install
@@ -256,7 +256,7 @@ Use Advanced → Backup to export or import them. Launcher, snapping, and clipbo
 <details>
 <summary><strong>How do I pause or remove it?</strong></summary>
 <br>
-Choose Pause in the macMender menu to stop everything at once. To remove it, quit macMender and move it to the Trash. Its settings are in <code>~/Library/Application Support/macMender/</code>.
+With macMender in front, press <strong>⌘ ⇧ S</strong> to pause or resume. While paused, you can also click the M in the menu bar and choose <strong>Resume</strong>. To remove it, quit macMender and move it to the Trash. Its settings are in <code>~/Library/Application Support/macMender/</code>.
 </details>
 
 Something else? [Open an issue](https://github.com/0hmslice/macMender/issues) with your macOS version, macMender version, and the steps that cause it.
