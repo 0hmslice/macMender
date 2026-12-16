@@ -589,9 +589,7 @@ final class DockPreviewController: ObservableObject {
     /// Updates an open peek so it tracks the window instead of freezing at its first frame.
     private func refreshPeek() async {
         guard peekPanel.isVisible, let windowID = peekWindowID else { return }
-        let image = await Task.detached(priority: .userInitiated) {
-            PrivateWindowAPI.captureWindow(windowID, fullResolution: true)
-        }.value
+        let image = await WindowThumbnailCapturer.captureFullResolution(windowID)
         guard let image, peekPanel.isVisible, peekWindowID == windowID else { return }
         peekPanel.update(image: image)
     }
@@ -869,9 +867,7 @@ final class DockPreviewController: ObservableObject {
         peekTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
             guard let self, !Task.isCancelled, self.hoveredWindowID == id else { return }
-            let image = await Task.detached(priority: .userInitiated) {
-                PrivateWindowAPI.captureWindow(windowID, fullResolution: true)
-            }.value
+            let image = await WindowThumbnailCapturer.captureFullResolution(windowID)
             guard !Task.isCancelled, self.hoveredWindowID == id, self.phase == .visible, let panel = self.panel else { return }
             guard let image else {
                 self.peekPanel.hide()
@@ -988,7 +984,9 @@ extension DockPreviewController {
     func runDebugSnapshotIfRequested(
         openSettings: ((SettingsSection) -> Void)? = nil,
         showPopover: (() -> Void)? = nil,
-        showSwitcher: (() -> Void)? = nil
+        showSwitcher: (() -> Void)? = nil,
+        showLauncher: ((String) -> Void)? = nil,
+        showClipboard: (() -> Void)? = nil
     ) {
         let environment = ProcessInfo.processInfo.environment
         guard let path = environment["MACMENDER_PREVIEW_SNAPSHOT"], !path.isEmpty else { return }
@@ -1029,6 +1027,8 @@ extension DockPreviewController {
                 if let presentation = self.presentation, let panel = self.panel {
                     lines.append("presented=\(presentation.identity.bundleIdentifier ?? "?") windows=\(presentation.windows.count) cards=\(presentation.layout.cardFrames.count) hidden=\(presentation.layout.hiddenCount) thumbnailHeight=\(presentation.layout.thumbnailHeight) content=\(presentation.layout.contentSize) panel=\(panel.frame) phase=\(self.phase)")
                     lines.append("thumbnails=\(presentation.windows.filter { self.thumbnails[$0.id] != nil }.count)/\(presentation.windows.count)")
+                    // Live updates put the panel back at the Dock while it is being photographed.
+                    self.liveTask?.cancel()
                     if let image = await Self.debugScreenshot(of: panel) {
                         let url = directory.appendingPathComponent("preview.png")
                         if let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {
@@ -1044,8 +1044,11 @@ extension DockPreviewController {
             }
             if wantsSettings, let openSettings {
                 self.dismiss(animated: false)
-                // `MACMENDER_SNAPSHOT_SETTINGS=all` captures every section; anything else, Dock & Windows.
-                let sections = environment["MACMENDER_SNAPSHOT_SETTINGS"] == "all" ? SettingsSection.allCases : [.dockPreviews]
+                // `MACMENDER_SNAPSHOT_SETTINGS` is "all" or section names separated by commas.
+                let names = environment["MACMENDER_SNAPSHOT_SETTINGS"] ?? "all"
+                let sections = names == "all"
+                    ? SettingsSection.allCases
+                    : names.split(separator: ",").compactMap { SettingsSection(rawValue: String($0)) }
                 let size = environment["MACMENDER_SNAPSHOT_SIZE"]?.split(separator: "x").compactMap { Double($0) } ?? []
                 for section in sections {
                     openSettings(section)
@@ -1059,8 +1062,8 @@ extension DockPreviewController {
                     NSApp.activate(ignoringOtherApps: true)
                     window.orderFrontRegardless()
                     try? await Task.sleep(for: .milliseconds(700))
-                    let name = sections.count == 1 ? "settings.png" : "settings-\(section.rawValue).png"
-                    if let image = await Self.debugScreenshot(of: window),
+                    let name = "settings-\(section.rawValue).png"
+                    if let image = await Self.debugScreenshot(of: window, backdrop: .init(for: section)),
                        let destination = CGImageDestinationCreateWithURL(directory.appendingPathComponent(name) as CFURL, "public.png" as CFString, 1, nil) {
                         CGImageDestinationAddImage(destination, image, nil)
                         lines.append("\(name)=\(CGImageDestinationFinalize(destination))")
@@ -1092,17 +1095,50 @@ extension DockPreviewController {
                     lines.append("popover=unavailable windows=\(NSApp.windows.filter(\.isVisible).map { String(describing: type(of: $0)) })")
                 }
             }
+            // `MACMENDER_SNAPSHOT_LAUNCHER=<query>`: pick one that lists nothing personal.
+            let panels: [(name: String, show: (() -> Void)?)] = [
+                ("launcher", environment["MACMENDER_SNAPSHOT_LAUNCHER"].flatMap { query in showLauncher.map { show in { show(query) } } }),
+                ("clipboard", environment["MACMENDER_SNAPSHOT_CLIPBOARD"] != nil ? showClipboard : nil)
+            ]
+            for panel in panels {
+                guard let show = panel.show else { continue }
+                show()
+                try? await Task.sleep(for: .milliseconds(1200))
+                let visiblePanel = NSApp.windows.first { $0.isVisible && $0 is NSPanel && $0.level == .floating }
+                visiblePanel?.ignoresMouseEvents = true
+                if let window = visiblePanel,
+                   let image = await Self.debugScreenshot(of: window),
+                   let destination = CGImageDestinationCreateWithURL(directory.appendingPathComponent("\(panel.name).png") as CFURL, "public.png" as CFString, 1, nil) {
+                    CGImageDestinationAddImage(destination, image, nil)
+                    lines.append("\(panel.name)=\(CGImageDestinationFinalize(destination))")
+                } else {
+                    lines.append("\(panel.name)=unavailable")
+                }
+            }
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try? lines.joined(separator: "\n").write(to: directory.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
         }
     }
 
-    /// Captures one of this app's own windows and nothing else, so whatever else is on screen
-    /// never ends up in a development screenshot.
-    /// Captures a window of this app over a plain backdrop. Only this app's windows are included,
+    /// Captures a window of this app over a colourful backdrop. Only this app's windows are included,
     /// so whatever else is on screen never ends up in a development screenshot.
-    private static func debugScreenshot(of window: NSWindow) async -> CGImage? {
-        let appKitRect = window.frame.insetBy(dx: -40, dy: -40)
+    private static func debugScreenshot(of window: NSWindow, backdrop style: SnapshotBackdrop = .requested) async -> CGImage? {
+        // The sharpest display gives the best picture, whichever one the window opened on.
+        if let sharpest = NSScreen.screens.max(by: { $0.backingScaleFactor < $1.backingScaleFactor }),
+           sharpest.backingScaleFactor > window.screen?.backingScaleFactor ?? 1 {
+            let visible = sharpest.visibleFrame
+            // Twice, because a panel can still be finishing a move of its own.
+            for _ in 0..<2 {
+                window.setFrameOrigin(CGPoint(
+                    x: (visible.midX - window.frame.width / 2).rounded(),
+                    y: (visible.midY - window.frame.height / 2).rounded()
+                ))
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+        }
+        // `MACMENDER_SNAPSHOT_MARGIN=<points>` sets how much backdrop shows around the window.
+        let margin = ProcessInfo.processInfo.environment["MACMENDER_SNAPSHOT_MARGIN"].flatMap(Double.init) ?? 40
+        let appKitRect = window.frame.insetBy(dx: -margin, dy: -margin)
         guard let screen = window.screen ?? NSScreen.main,
               let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else {
             return nil
@@ -1113,18 +1149,7 @@ extension DockPreviewController {
         backdrop.level = window.level
         backdrop.ignoresMouseEvents = true
         backdrop.isReleasedWhenClosed = false
-        let view = NSView(frame: CGRect(origin: .zero, size: rect.size))
-        view.wantsLayer = true
-        let gradient = CAGradientLayer()
-        gradient.frame = view.bounds
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        gradient.colors = isDark
-            ? [NSColor(red: 0.10, green: 0.13, blue: 0.30, alpha: 1).cgColor, NSColor(red: 0.33, green: 0.16, blue: 0.45, alpha: 1).cgColor, NSColor(red: 0.75, green: 0.33, blue: 0.36, alpha: 1).cgColor]
-            : [NSColor(red: 0.55, green: 0.75, blue: 0.98, alpha: 1).cgColor, NSColor(red: 0.80, green: 0.72, blue: 0.97, alpha: 1).cgColor, NSColor(red: 0.99, green: 0.80, blue: 0.70, alpha: 1).cgColor]
-        gradient.startPoint = CGPoint(x: 0, y: 1)
-        gradient.endPoint = CGPoint(x: 1, y: 0)
-        view.layer?.addSublayer(gradient)
-        backdrop.contentView = view
+        backdrop.contentView = NSHostingView(rootView: style.view)
         backdrop.order(.below, relativeTo: window.windowNumber)
         defer { backdrop.close() }
         try? await Task.sleep(for: .milliseconds(400))
@@ -1153,6 +1178,53 @@ extension DockPreviewController {
             ? SCContentFilter(display: display, excludingWindows: [])
             : SCContentFilter(display: display, including: [application], exceptingWindows: [])
         return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+    }
+}
+
+/// What a development screenshot is taken over: strong, varied colour, so glass has something
+/// to show through it.
+private enum SnapshotBackdrop: String, CaseIterable {
+    case ocean, sunset, meadow, berry, citrus, dusk
+
+    /// `MACMENDER_SNAPSHOT_BACKDROP=<name>`
+    static var requested: SnapshotBackdrop {
+        ProcessInfo.processInfo.environment["MACMENDER_SNAPSHOT_BACKDROP"].flatMap(Self.init) ?? .dusk
+    }
+
+    /// Each settings page gets its own, unless one was asked for.
+    init(for section: SettingsSection) {
+        let index = SettingsSection.allCases.firstIndex(of: section) ?? 0
+        self = ProcessInfo.processInfo.environment["MACMENDER_SNAPSHOT_BACKDROP"].flatMap(Self.init)
+            ?? Self.allCases[index % Self.allCases.count]
+    }
+
+    private var colors: [Color] {
+        switch self {
+        case .ocean: [.blue, .cyan, .teal, .indigo]
+        case .sunset: [.orange, .pink, .yellow, .purple]
+        case .meadow: [.green, .mint, .yellow, .teal]
+        case .berry: [.pink, .purple, .red, .indigo]
+        case .citrus: [.yellow, .orange, .green, .red]
+        case .dusk: [.indigo, .pink, .blue, .orange]
+        }
+    }
+
+    var view: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let spots: [(x: CGFloat, y: CGFloat)] = [(0.08, 0.2), (0.14, 0.75), (0.85, 0.12), (0.8, 0.85)]
+            ZStack {
+                colors[0].brightness(-0.12)
+                ForEach(0..<4, id: \.self) { index in
+                    Circle()
+                        .fill(colors[(index + 1) % 4].gradient)
+                        .frame(width: max(size.width, size.height) * 0.55)
+                        .position(x: size.width * spots[index].x, y: size.height * spots[index].y)
+                        .blur(radius: 36)
+                }
+            }
+            .clipped()
+        }
     }
 }
 #endif

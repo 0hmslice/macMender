@@ -4,7 +4,7 @@ import SwiftUI
 
 @MainActor
 final class MacMenderStatusItemController: NSObject {
-    private static let statusItemAutosaveName = "macMender.StatusItem"
+    private static var statusItemAutosaveName: String { AppIdentity.statusItemAutosaveName }
     private static let statusItemImageSize = MacMenderStatusIcon.size
 
     private var statusItem: NSStatusItem?
@@ -25,7 +25,7 @@ final class MacMenderStatusItemController: NSObject {
             item.button?.target = self
             item.button?.action = #selector(togglePopover)
             item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            item.button?.toolTip = "macMender"
+            item.button?.toolTip = AppIdentity.displayName
             statusItem = item
         }
 
@@ -65,7 +65,7 @@ final class MacMenderStatusItemController: NSObject {
         image.size = Self.statusItemImageSize
         button.image = image
         button.imagePosition = .imageOnly
-        button.setAccessibilityLabel("macMender")
+        button.setAccessibilityLabel(AppIdentity.displayName)
     }
 
     private func updateStatusItemLength() {

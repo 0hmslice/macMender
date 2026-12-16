@@ -52,6 +52,10 @@ private struct DetailRouter: View {
         switch appModel.selectedSection {
         case .overview:
             OverviewView(appModel: appModel)
+        case .launcher:
+            LauncherSettingsView(appModel: appModel)
+        case .clipboard:
+            ClipboardSettingsView(appModel: appModel)
         case .general:
             GeneralSettingsView(appModel: appModel)
         case .keepAwake:

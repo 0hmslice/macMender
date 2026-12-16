@@ -10,7 +10,7 @@ struct MacMenderApp: App {
     @State private var statusItemController = MacMenderStatusItemController()
 
     var body: some Scene {
-        WindowGroup("macMender", id: "preferences") {
+        WindowGroup(AppIdentity.displayName, id: "preferences") {
             PreferencesWindow(appModel: appModel)
                 .frame(minWidth: 860, minHeight: 600)
                 .onAppear {
@@ -43,11 +43,19 @@ struct MacMenderApp: App {
                 .keyboardShortcut(",", modifiers: .command)
             }
 
-            CommandMenu("macMender") {
+            CommandMenu(AppIdentity.displayName) {
                 Button("Quick Controls") {
                     statusItemController.showPopover()
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
+
+                Button("Quick Launcher") {
+                    appModel.launcher.toggle()
+                }
+
+                Button("Clipboard History") {
+                    appModel.clipboard.toggle()
+                }
 
                 Divider()
 
@@ -89,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.async {
-            NSApp.windows.first?.makeKeyAndOrderFront(nil)
+            NSApp.windows.first(where: { !($0 is NSPanel) })?.makeKeyAndOrderFront(nil)
         }
     }
 
@@ -108,7 +116,7 @@ private enum MacMenderLaunchBehavior {
         }
 
         let configURL = supportDirectory
-            .appendingPathComponent("macMender", isDirectory: true)
+            .appendingPathComponent(AppIdentity.supportFolderName, isDirectory: true)
             .appendingPathComponent("config.json")
 
         guard let data = try? Data(contentsOf: configURL),

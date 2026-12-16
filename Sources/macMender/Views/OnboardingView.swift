@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// First-run setup: what macMender does, which features to turn on, and the permissions they need.
@@ -6,6 +7,7 @@ struct OnboardingView: View {
     @State private var step = OnboardingStep.initial
 
     private static let maximumContentWidth: CGFloat = 640
+    private var appName: String { AppIdentity.displayName }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,7 +27,32 @@ struct OnboardingView: View {
             footer
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear { appModel.permissions.refresh() }
+        .onAppear {
+            appModel.permissions.refresh()
+            updatePollingForStep(step)
+        }
+        .onDisappear {
+            appModel.permissions.stopOnboardingPermissionPolling()
+            PermissionCoPilotController.shared.dismiss()
+        }
+        .onChange(of: step) { _, newStep in
+            appModel.permissions.refresh()
+            updatePollingForStep(newStep)
+            if newStep != .permissions {
+                PermissionCoPilotController.shared.dismiss()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            appModel.permissions.refresh()
+        }
+    }
+
+    private func updatePollingForStep(_ currentStep: OnboardingStep) {
+        if currentStep == .permissions {
+            appModel.permissions.startOnboardingPermissionPolling()
+        } else {
+            appModel.permissions.stopOnboardingPermissionPolling()
+        }
     }
 
     private var header: some View {
@@ -36,10 +63,10 @@ struct OnboardingView: View {
                 .frame(width: 76, height: 76)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(step.title)
+                Text(step.title(appName: appName))
                     .font(.title.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
-                Text(step.subtitle)
+                Text(step.subtitle(appName: appName))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -77,6 +104,18 @@ struct OnboardingView: View {
                 tint: SettingsSection.windowSwitcher.tint
             ) { EmptyView() }
             SettingsRow(
+                title: "Launcher & Window Snapping",
+                detail: "Open apps, do quick sums, and place windows side by side from the keyboard.",
+                systemImage: SettingsSection.launcher.symbolName,
+                tint: SettingsSection.launcher.tint
+            ) { EmptyView() }
+            SettingsRow(
+                title: "Clipboard History",
+                detail: "Find something you copied earlier and paste it again.",
+                systemImage: SettingsSection.clipboard.symbolName,
+                tint: SettingsSection.clipboard.tint
+            ) { EmptyView() }
+            SettingsRow(
                 title: "Mouse & Trackpad",
                 detail: "Smooth the mouse wheel, set scroll direction for each device, and middle-click with a three-finger tap.",
                 systemImage: SettingsSection.input.symbolName,
@@ -109,6 +148,25 @@ struct OnboardingView: View {
                 isOn: appModel.profileBinding(\.windowSwitcher.enabled)
             )
             SettingsToggle(
+                "Launcher & Window Snapping",
+                detail: "Open apps with \(appModel.launcher.launcherShortcut.displaySymbol), and arrange windows with ⌃ ⌥ and the arrow keys.",
+                isOn: Binding(
+                    get: { appModel.launcher.isEnabled },
+                    set: {
+                        appModel.launcher.isEnabled = $0
+                        appModel.launcher.directSnapHotkeysEnabled = $0
+                    }
+                )
+            )
+            SettingsToggle(
+                "Clipboard History",
+                detail: "Keeps what you copy on this Mac. Open it with \(appModel.clipboard.shortcut.displaySymbol).",
+                isOn: Binding(
+                    get: { appModel.clipboard.isEnabled },
+                    set: { appModel.clipboard.isEnabled = $0 }
+                )
+            )
+            SettingsToggle(
                 "Three-finger tap to middle-click",
                 detail: "Open links in new tabs and close tabs from the trackpad.",
                 isOn: Binding(
@@ -131,31 +189,41 @@ struct OnboardingView: View {
     @ViewBuilder
     private var permissionsStep: some View {
         Section {
-            PermissionSettingsRow(
-                title: "Accessibility",
-                detail: "Required. Lets macMender see Dock icons, switch and arrange windows, and respond to shortcuts and scrolling.",
-                systemImage: "accessibility",
-                tint: .blue,
-                state: appModel.permissions.accessibility,
-                request: appModel.permissions.requestAccessibility,
-                openSettings: appModel.permissions.openAccessibilitySettings
-            )
-            PermissionSettingsRow(
-                title: "Screen Recording",
-                detail: "Optional. Shows each window's contents in previews and the switcher. Without it you see app icons.",
-                systemImage: "rectangle.on.rectangle",
-                tint: .purple,
-                state: appModel.permissions.screenRecording,
-                request: appModel.permissions.requestScreenRecording,
-                openSettings: appModel.permissions.openScreenRecordingSettings
-            )
+            SettingsRow(
+                title: AppIdentity.accessibilityPermissionTitle,
+                detail: "Required. Lets \(appName) see Dock icons, switch and snap windows, auto-paste from Clipboard History, and handle scrolling.",
+                systemImage: AppIdentity.usesProtectionOverrideUI ? "shield.lefthalf.filled.badge.checkmark" : "accessibility",
+                tint: .blue
+            ) {
+                if appModel.permissions.accessibility == .granted {
+                    SettingsStatusBadge(title: "Allowed", tone: .active)
+                } else {
+                    Button("Set Up Access") {
+                        startGuidedPermissionSetup()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                }
+            }
+
+            if appModel.permissions.accessibility != .granted {
+                PermissionOnboardingGuide(
+                    openSettingsAction: {
+                        startGuidedPermissionSetup()
+                    }
+                )
+            }
         } header: {
-            Text("macOS Permissions")
+            Text("Required Permission")
         } footer: {
             HStack {
-                Text("macOS asks you to approve each one in System Settings. It may ask you to quit and reopen macMender afterwards.")
+                Text(
+                    appModel.permissions.accessibility == .granted
+                        ? "\(AppIdentity.accessibilityPermissionTitle) is allowed — you're ready to continue."
+                        : "Status updates automatically the moment you allow \(appName) in System Settings."
+                )
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appModel.permissions.accessibility == .granted ? .green : .secondary)
                 Spacer()
                 Button("Check Again") { appModel.permissions.refresh() }
                     .controlSize(.small)
@@ -163,10 +231,17 @@ struct OnboardingView: View {
         }
 
         Section {
-            DisclosureGroup("macMender is not in the list in System Settings") {
-                PermissionDragToAddGuide()
-                    .padding(.vertical, 6)
-            }
+            PermissionSettingsRow(
+                title: "Screen Recording",
+                detail: "Optional. Shows live window thumbnails in Dock Previews and Window Switcher. Without it you still get app icons.",
+                systemImage: "rectangle.on.rectangle",
+                tint: .purple,
+                state: appModel.permissions.screenRecording,
+                request: appModel.permissions.requestScreenRecording,
+                openSettings: appModel.permissions.openScreenRecordingSettings
+            )
+        } header: {
+            Text("Optional Permission")
         }
     }
 
@@ -175,8 +250,8 @@ struct OnboardingView: View {
         if appModel.permissions.needsAttention {
             Section {
                 SettingsRow(
-                    title: "Accessibility is not allowed yet",
-                    detail: "Previews, window switching, and shortcuts stay off until it is. You can also do this later in Privacy.",
+                    title: "\(AppIdentity.accessibilityPermissionTitle) is not allowed yet",
+                    detail: "Previews, window switching, and snapping stay off until it is. You can also do this later in Privacy.",
                     systemImage: "exclamationmark.triangle.fill",
                     tint: .orange
                 ) {
@@ -192,15 +267,21 @@ struct OnboardingView: View {
             if appModel.activeProfile.windowSwitcher.enabled {
                 tip("Hold ⌥ and press Tab", "Keep pressing Tab to move through windows; release ⌥ to switch.", .windowSwitcher)
             }
+            if appModel.launcher.isEnabled {
+                tip("Press \(appModel.launcher.launcherShortcut.displaySymbol) for the launcher", "To use ⌘ Space instead, open Launcher & Snapping in settings.", .launcher)
+            }
+            if appModel.clipboard.isEnabled {
+                tip("Press \(appModel.clipboard.shortcut.displaySymbol) for your clipboard history", "Choose something you copied earlier to paste it.", .clipboard)
+            }
             if appModel.activeProfile.isThreeFingerTapEnabled {
                 tip("Tap a link with three fingers", "It opens in a new tab, just like a middle click.", .input)
             }
-            tip("Look in the menu bar", "macMender's icon has quick switches and opens this window.", .overview)
+            tip("Look in the menu bar", "\(appName)'s icon has quick switches and opens this window.", .overview)
         }
 
         Section {
             SettingsToggle(
-                "Open macMender at login",
+                "Open \(appName) at login",
                 detail: "So it is ready whenever you use your Mac.",
                 isOn: Binding(
                     get: { appModel.loginItems.launchAtLogin },
@@ -209,6 +290,24 @@ struct OnboardingView: View {
             )
             .disabled(!appModel.loginItems.canManageLaunchAtLogin)
         }
+    }
+
+    private func startGuidedPermissionSetup() {
+        appModel.permissions.requestAccessibility()
+        appModel.permissions.openAccessibilitySettings()
+        PermissionCoPilotController.shared.show(
+            permissions: appModel.permissions,
+            onReopenSettings: {
+                appModel.permissions.openAccessibilitySettings()
+            },
+            onGranted: {
+                appModel.activateApp()
+                _ = appModel.focusPreferencesWindow()
+                if step == .permissions {
+                    step = .finish
+                }
+            }
+        )
     }
 
     private func tip(_ title: String, _ detail: String, _ section: SettingsSection) -> some View {
@@ -261,7 +360,7 @@ struct OnboardingView: View {
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
             } else {
-                Button("Start Using macMender") { appModel.completeOnboarding() }
+                Button("Start Using \(appName)") { appModel.completeOnboarding() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }
@@ -291,21 +390,21 @@ enum OnboardingStep: Int, CaseIterable, Identifiable {
         return .welcome
     }
 
-    var title: String {
+    func title(appName: String) -> String {
         switch self {
-        case .welcome: "Welcome to macMender"
+        case .welcome: "Welcome to \(appName)"
         case .features: "Choose Your Features"
         case .permissions: "Allow Access"
         case .finish: "You're All Set"
         }
     }
 
-    var subtitle: String {
+    func subtitle(appName: String) -> String {
         switch self {
         case .welcome: "Small improvements that make a Mac feel like yours. Setup takes about a minute."
         case .features: "Everything is optional. Start with what sounds useful."
-        case .permissions: "macMender needs your permission before it can see windows or respond to shortcuts."
-        case .finish: "macMender is running. It lives in the menu bar."
+        case .permissions: "\(appName) needs your permission before it can see windows or respond to shortcuts."
+        case .finish: "\(appName) is running. It lives in the menu bar."
         }
     }
 

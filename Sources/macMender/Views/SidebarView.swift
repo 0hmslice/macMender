@@ -51,7 +51,18 @@ struct SidebarView: View {
 /// instead, using the popover material, which lets about half of it through while keeping the
 /// sidebar's text readable. It stays active so the sidebar does not turn solid when the window
 /// loses focus.
-private struct SidebarBackdrop: NSViewRepresentable {
+private struct SidebarBackdrop: View {
+    @AppStorage(LiquidGlassTint.defaultsKey) private var systemAmount = 0.0
+    /// Even fully tinted glass shows a little of what is behind it.
+    private static let strongestTint = 0.8
+
+    var body: some View {
+        SidebarMaterial()
+            .overlay(Color(nsColor: .windowBackgroundColor).opacity(LiquidGlassTint.tint(forSystemAmount: systemAmount) * Self.strongestTint))
+    }
+}
+
+private struct SidebarMaterial: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.material = .popover

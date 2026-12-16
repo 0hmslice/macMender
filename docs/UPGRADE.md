@@ -1,6 +1,6 @@
 # macMender utility upgrade
 
-Research checked September 23, 2026; Dock preview work added November 19, 2026; settings redesign added November 20, 2026. The v0.21.0 public preview builds on v0.11.0 and keeps existing profiles and direction rules. Its download is signed with an Apple Development certificate and is not notarized.
+Research checked September 23, 2026; Dock preview work added November 19, 2026; settings redesign added November 20, 2026; launcher, snapping, and clipboard history added December 15, 2026. The v0.22.0 public preview builds on v0.11.0 and keeps existing profiles and direction rules. Its download is signed with an Apple Development certificate and is not notarized.
 
 ## Settings window
 
@@ -15,6 +15,28 @@ Every settings page is built from one small kit in `Views/DesignSystem/SettingsK
 - **Idle cost.** Pointer movement is only monitored while the pointer is at the Dock: the Dock's own accessibility notification says when an icon is under the pointer, and the monitors are removed when the pointer leaves that edge of the screen. Watching every movement cost about 2.5% of a core whenever the pointer moved; it now costs nothing. If the notification cannot be registered, the app falls back to watching movement.
 - **Wording.** "Safe Mode" and "Pause Helpers" were two names for one switch; it is "Pause macMender" everywhere. Input Monitoring is no longer listed under Privacy because no feature uses it.
 - **Behaviour fixes found in review:** the quick-control middle-click switch could stick off when another trigger was chosen; changing scroll direction no longer marks the smoothing preset as custom; the Dock's magnified size can no longer be set below its icon size.
+
+## Launcher, snapping, and clipboard (v0.22.0)
+
+- **Shortcuts** are Carbon hot keys (`GlobalHotkeyService`), which need no Input Monitoring permission. Registration does not fail when another utility already uses the same keys, so both can react. Snap shortcuts are withdrawn while VoiceOver is on: ⌃⌥ with the arrow keys is how VoiceOver moves.
+- **Launcher.** `LauncherSearchEngine` ranks apps, window commands, sums, and addresses, with no file or network access per keystroke. Apps are scanned in the background and reused for five minutes. Web searches open Google in the default browser, and only when chosen.
+- **Snapping** remembers where a window was before it was snapped. Snapping it again keeps that frame; moving it by hand in between replaces it (`SnapFrameMemory`).
+- **Clipboard history is off by default** because it keeps what people copy. Entries are in `clipboard-history.json` with owner-only permissions, unencrypted. Items marked with the nspasteboard.org concealed, transient, or auto-generated types are skipped. Apps that do not mark their secrets cannot be recognised.
+- These settings are kept in user defaults, not in profiles, so they are not part of exported backups.
+
+### Window capture on macOS 27.3
+
+Tested on 27.3 (26C62): the window-server capture now passes through ScreenCaptureKit and waits on its own asynchronous reply. macMender ran one capture per window in a Swift task group, so with as many windows as the Mac has cores every thread in Swift's shared pool was waiting and none was left to deliver the replies. Each capture gave up after 30 seconds, and 2 of 10 succeeded. Seven at once worked, eight did not, on an 8-core Mac. Captures now run on their own queue (`WindowThumbnailCapturer`): 10 windows take about 0.2 seconds.
+
+### Liquid Glass slider
+
+macOS 27 keeps its Liquid Glass slider in the global default `NSGlassTintAmount`. macMender sets the same default in its own domain, so the system draws the chosen amount for macMender's windows and no other app changes. AppKit reads the value once, so macMender also posts AppKit's internal `NSGlassEffectDiffusionDidChangeNotification` inside its own process; if a later macOS drops it, a change applies at the next launch instead.
+
+On macOS 27.3 in dark mode, amounts from 0 to 0.5 barely change the glass and nearly all the difference is between 0.5 and 1. The slider gives that faint half its first fifth. The settings sidebar is a separate material, so it gets a matching layer of window colour.
+
+### Permission screen on macOS 27.3
+
+Privacy & Security now separates Accessibility apps, such as screen readers, from **System & App Protection Override**, where utilities like this one are listed. Onboarding shows the matching steps for the running version.
 
 ## Comparison and decisions
 

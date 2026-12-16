@@ -34,6 +34,27 @@ struct OverviewView: View {
 
             Section("Features") {
                 featureRow(
+                    .launcher,
+                    title: "Launcher",
+                    summary: shortcutSummary(
+                        isOn: appModel.launcher.isEnabled,
+                        isRegistered: appModel.launcher.isHotkeyRegistered,
+                        shortcut: appModel.launcher.launcherShortcut,
+                        action: "open apps and window commands"
+                    ),
+                    isOn: Binding(get: { appModel.launcher.isEnabled }, set: { appModel.launcher.isEnabled = $0 })
+                )
+                featureRow(
+                    .clipboard,
+                    summary: shortcutSummary(
+                        isOn: appModel.clipboard.isEnabled,
+                        isRegistered: appModel.clipboard.isHotkeyRegistered,
+                        shortcut: appModel.clipboard.shortcut,
+                        action: "paste something you copied earlier"
+                    ),
+                    isOn: Binding(get: { appModel.clipboard.isEnabled }, set: { appModel.clipboard.isEnabled = $0 })
+                )
+                featureRow(
                     .dockPreviews,
                     summary: dockPreviewSummary,
                     isOn: Binding(
@@ -128,6 +149,14 @@ struct OverviewView: View {
                 .accessibilityHidden(true)
         }
         .padding(.vertical, 2)
+    }
+
+    private func shortcutSummary(isOn: Bool, isRegistered: Bool, shortcut: CustomHotkey, action: String) -> FeatureStatusSummary {
+        if !isOn { return FeatureStatusSummary(title: "Off", detail: "Turned off.", kind: .off) }
+        if isPaused { return FeatureStatusSummary(title: "Paused", detail: "macMender is paused.", kind: .paused) }
+        return isRegistered
+            ? FeatureStatusSummary(title: "Ready", detail: "Press \(shortcut.displaySymbol) to \(action).", kind: .active)
+            : FeatureStatusSummary(title: "Shortcut in use", detail: "macOS already uses \(shortcut.displaySymbol).", kind: .needsAttention)
     }
 
     private var permissionsSummary: FeatureStatusSummary {

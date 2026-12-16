@@ -27,6 +27,9 @@ final class AppModel: ObservableObject {
     let dockHover: DockHoverService
     let dockPreview: DockPreviewController
     let multitouchMiddleClick: MultitouchMiddleClickService
+    let globalHotkeys: GlobalHotkeyService
+    let launcher: LauncherService
+    let clipboard: ClipboardHistoryService
     let keepAwake = KeepAwakeService()
 
     private var cancellables = Set<AnyCancellable>()
@@ -45,7 +48,10 @@ final class AppModel: ObservableObject {
         windowSwitcher: WindowSwitcherService = WindowSwitcherService(),
         dockHover: DockHoverService = DockHoverService(),
         dockPreview: DockPreviewController = DockPreviewController(),
-        multitouchMiddleClick: MultitouchMiddleClickService = MultitouchMiddleClickService()
+        multitouchMiddleClick: MultitouchMiddleClickService = MultitouchMiddleClickService(),
+        globalHotkeys: GlobalHotkeyService = GlobalHotkeyService(),
+        launcher: LauncherService? = nil,
+        clipboard: ClipboardHistoryService? = nil
     ) {
         self.store = store
         self.permissions = permissions
@@ -59,7 +65,14 @@ final class AppModel: ObservableObject {
         self.dockPreview = dockPreview
         WindowDiscoveryEngine.configureAccessibilityTimeout()
         self.multitouchMiddleClick = multitouchMiddleClick
+        self.globalHotkeys = globalHotkeys
+        self.launcher = launcher ?? LauncherService(permissions: permissions, hotkey: globalHotkeys)
+        self.clipboard = clipboard ?? ClipboardHistoryService(
+            hotkey: globalHotkeys,
+            historyURL: store.applicationSupportDirectory.appendingPathComponent("clipboard-history.json")
+        )
         bindChildChanges()
+        bindGlassTint()
         wireRuntimeHandlers()
         observeLifecycle()
     }
@@ -151,7 +164,12 @@ final class AppModel: ObservableObject {
             showSwitcher: { [weak self] in
                 guard let self else { return }
                 self.windowSwitcher.show(settings: self.activeProfile.windowSwitcher)
-            }
+            },
+            showLauncher: { [weak self] query in
+                self?.launcher.show()
+                self?.launcher.query = query
+            },
+            showClipboard: { [weak self] in self?.clipboard.show() }
         )
         #endif
     }
@@ -172,6 +190,11 @@ final class AppModel: ObservableObject {
         store.config.safeModeEnabled.toggle()
         store.save()
         updateRuntime()
+    }
+
+    func setGlassTint(_ amount: Double?) {
+        store.config.appBehavior.glassTint = amount.map(LiquidGlassTint.clamped)
+        store.save()
     }
 
     func setHideDockIcon(_ isHidden: Bool) {
@@ -285,7 +308,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func focusPreferencesWindow() -> Bool {
         activateApp()
-        if let window = NSApp.windows.first(where: { $0.title == "macMender" || $0.identifier?.rawValue.contains("preferences") == true }) {
+        if let window = NSApp.windows.first(where: { $0.title == AppIdentity.displayName || $0.title == "macMender" || $0.identifier?.rawValue.contains("preferences") == true }) {
             window.level = .normal
             window.isReleasedWhenClosed = false
             window.makeKeyAndOrderFront(nil)
@@ -371,6 +394,11 @@ final class AppModel: ObservableObject {
             keepAwake.stop()
             windowSwitcher.cancel()
             dockPreview.stop()
+            launcher.stop()
+            clipboard.stop()
+        } else {
+            launcher.start()
+            clipboard.start()
         }
 
         systemEvents.update(
@@ -444,13 +472,22 @@ final class AppModel: ObservableObject {
     }
 
     private func keepPreferencesWindowFrontIfVisible() {
-        guard let window = NSApp.windows.first(where: { $0.title == "macMender" || $0.identifier?.rawValue.contains("preferences") == true }),
+        guard let window = NSApp.windows.first(where: { $0.title == AppIdentity.displayName || $0.title == "macMender" || $0.identifier?.rawValue.contains("preferences") == true }),
               window.isVisible else {
             return
         }
         NSApp.activate(ignoringOtherApps: true)
         window.level = .normal
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Follows the setting wherever it changes: the slider, an import, or a reset.
+    private func bindGlassTint() {
+        store.$config
+            .map(\.appBehavior.glassTint)
+            .removeDuplicates()
+            .sink { LiquidGlassTint.apply($0) }
+            .store(in: &cancellables)
     }
 
     private func bindChildChanges() {
@@ -465,6 +502,8 @@ final class AppModel: ObservableObject {
             windowSwitcher.objectWillChange.eraseToAnyPublisher(),
             dockHover.objectWillChange.eraseToAnyPublisher(),
             multitouchMiddleClick.objectWillChange.eraseToAnyPublisher(),
+            launcher.objectWillChange.eraseToAnyPublisher(),
+            clipboard.objectWillChange.eraseToAnyPublisher(),
             keepAwake.objectWillChange.eraseToAnyPublisher()
         ]
         .forEach { publisher in
@@ -510,15 +549,39 @@ final class AppModel: ObservableObject {
         dockPreview.dockItemLocator = { [weak self] bundleIdentifier in
             self?.dockHover.target(forBundleIdentifier: bundleIdentifier)
         }
+        launcher.onOpenClipboard = { [weak self] in
+            self?.clipboard.show()
+        }
+        launcher.onOpenSettings = { [weak self] in
+            self?.requestMainWindow(section: .launcher)
+            _ = self?.focusPreferencesWindow()
+        }
+        launcher.onPasteClipboardContent = { [weak self] content in
+            self?.clipboard.pasteText(content)
+        }
+        launcher.clipboardContextProvider = { [weak self] in
+            guard let self else { return ("", []) }
+            return (self.clipboard.shortcut.displaySymbol, self.clipboard.entries)
+        }
     }
 
     private func observeLifecycle() {
+        NotificationCenter.default.publisher(for: NSApplication.didFinishLaunchingNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.store.config.safeModeEnabled, self.store.config.hasCompletedOnboarding else { return }
+                    self.launcher.start()
+                    self.clipboard.start()
+                }
+            }.store(in: &cancellables)
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
             .sink { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.store.save()
                     self?.keepAwake.stop()
                     self?.systemEvents.stop()
+                    self?.launcher.stop()
+                    self?.clipboard.stop()
                 }
             }.store(in: &cancellables)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
@@ -530,6 +593,8 @@ final class AppModel: ObservableObject {
                     self?.dockHover.stop()
                     self?.dockPreview.stop()
                     self?.multitouchMiddleClick.stop()
+                    self?.launcher.stop()
+                    self?.clipboard.stop()
                 }
             }.store(in: &cancellables)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)

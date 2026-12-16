@@ -2,6 +2,8 @@ import Foundation
 
 enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     case overview
+    case launcher
+    case clipboard
     case dockPreviews
     case windowSwitcher
     case dockSettings
@@ -35,7 +37,7 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     var group: Group {
         switch self {
         case .overview: .start
-        case .dockPreviews, .windowSwitcher, .dockSettings, .input, .keepAwake, .menuBarSpacing: .features
+        case .launcher, .clipboard, .dockPreviews, .windowSwitcher, .dockSettings, .input, .keepAwake, .menuBarSpacing: .features
         case .general, .profiles, .privacy, .advanced: .app
         }
     }
@@ -43,6 +45,8 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     var title: String {
         switch self {
         case .overview: "Overview"
+        case .launcher: "Launcher & Snapping"
+        case .clipboard: "Clipboard History"
         case .dockPreviews: "Dock Previews"
         case .windowSwitcher: "Window Switcher"
         case .dockSettings: "Dock"
@@ -60,13 +64,15 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     var subtitle: String {
         switch self {
         case .overview: "What macMender is doing right now, and the quickest way to change it."
+        case .launcher: "Open apps, do quick sums, and arrange windows from the keyboard, wherever you are."
+        case .clipboard: "Keep the text and links you copy, and paste any of them again."
         case .dockPreviews: "Rest the pointer on a Dock icon to see that app's windows, then switch, close, or arrange them."
         case .windowSwitcher: "Switch between individual windows from the keyboard, not just between apps."
         case .dockSettings: "Set the Dock's size, position, and hiding, then apply the changes when you are ready."
         case .input: "Smooth the mouse wheel, choose scroll direction for each device, and add a middle click."
         case .keepAwake: "Keep downloads, presentations, and long tasks running while you step away."
         case .menuBarSpacing: "Fit more icons in the menu bar, or give them more room."
-        case .general: "How macMender starts and where it shows up."
+        case .general: "How macMender starts, where it shows up, and how it looks."
         case .profiles: "Save different setups and switch between them."
         case .privacy: "The macOS permissions macMender uses, and what each one is for."
         case .advanced: "Pause everything, back up your settings, and look under the hood."
@@ -76,6 +82,8 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     var symbolName: String {
         switch self {
         case .overview: "rectangle.grid.2x2"
+        case .launcher: "magnifyingglass"
+        case .clipboard: "doc.on.clipboard"
         case .dockPreviews: "dock.arrow.up.rectangle"
         case .windowSwitcher: "rectangle.on.rectangle"
         case .dockSettings: "dock.rectangle"
@@ -92,13 +100,15 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     var searchTerms: String {
         switch self {
         case .overview: "status dashboard running helpers"
+        case .launcher: "launcher spotlight search apps window snap assist half quarter maximize center hotkey shortcut"
+        case .clipboard: "clipboard history paste win+v copy pin recent text links"
         case .dockPreviews: "dock preview hover thumbnail peek close minimize exclude animation live header"
         case .windowSwitcher: "window switcher option alt tab shortcut thumbnail grid strip spaces"
         case .dockSettings: "dock size magnification position auto-hide autohide recent apps indicators"
         case .input: "input scrolling smooth reverse direction speed gain middle click three finger tap app override native bypass"
         case .keepAwake: "sleep awake caffeine presentation timer display power download"
         case .menuBarSpacing: "menu bar icons spacing compact padding width"
-        case .general: "startup launch login hide show dock icon appearance about version"
+        case .general: "startup launch login hide show dock icon appearance liquid glass tint clear transparency about version"
         case .profiles: "profile setup preset create delete custom"
         case .privacy: "privacy permissions accessibility screen recording input monitoring access"
         case .advanced: "safe mode pause diagnostics import export backup configuration save reset"
