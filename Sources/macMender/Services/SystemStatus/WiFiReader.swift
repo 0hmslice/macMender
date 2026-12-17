@@ -1,6 +1,7 @@
 import CoreLocation
 import CoreWLAN
 import Foundation
+import SystemConfiguration
 
 /// Reads and switches Wi-Fi.
 ///
@@ -36,11 +37,21 @@ final class WiFiReader: NSObject {
     /// Core WLAN answers through another process, so this stays off the main thread.
     nonisolated func read() async -> WiFiStatus {
         guard let interface = CWWiFiClient.shared().interface() else { return .unavailable }
-        return WiFiStatus(isPoweredOn: interface.powerOn(), rssi: interface.rssiValue())
+        return Self.status(interface)
+    }
+
+    private nonisolated static func status(_ interface: CWInterface) -> WiFiStatus {
+        let rssi = interface.rssiValue()
+        let active = interface.interfaceName.flatMap { name -> Bool? in
+            let key = "State:/Network/Interface/\(name)/Link" as CFString
+            return (SCDynamicStoreCopyValue(nil, key) as? [String: Any])?["Active"] as? Bool
+        }
+        return WiFiStatus(isPoweredOn: interface.powerOn(), rssi: rssi,
+                          linked: active ?? (interface.transmitRate() > 0 && interface.interfaceMode() == .station))
     }
 
     nonisolated func readDetails() async -> WiFiDetails {
-        guard let interface = CWWiFiClient.shared().interface(), interface.rssiValue() != 0 else { return WiFiDetails() }
+        guard let interface = CWWiFiClient.shared().interface(), case .connected = Self.status(interface) else { return WiFiDetails() }
         let speed = interface.transmitRate()
         return WiFiDetails(
             networkName: interface.ssid(),

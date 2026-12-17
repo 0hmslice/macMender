@@ -59,7 +59,8 @@ struct OnboardingView: View {
                 OnboardingStage(
                     step: step,
                     settings: appModel.store.config.appBehavior.statusIcons,
-                    launcherShortcut: appModel.launcher.launcherShortcut.displaySymbol
+                    launcherShortcut: appModel.launcher.launcherShortcut.displaySymbol,
+                    capture: appModel.capture, stats: appModel.stats
                 )
                     .frame(maxWidth: Self.contentWidth)
                     .padding(.horizontal, 20)
@@ -96,6 +97,9 @@ struct OnboardingView: View {
         case .windows: windowsStep
         case .menuBar: menuBarStep
         case .keyboard: keyboardStep
+        case .capture: TourCaptureOptions(capture: appModel.capture)
+        case .statistics: TourStatsOptions(stats: appModel.stats)
+        case .cleaning: TourCleaningOptions(cleaner: appModel.cleaner)
         case .input: inputStep
         case .permissions: permissionsStep
         case .finish: finishStep
@@ -104,9 +108,9 @@ struct OnboardingView: View {
 
     private var welcomeStep: some View {
         Section {
-            point("Everything is optional", "Each page shows one idea, with a switch to turn it on.", "switch.2", .blue)
-            point("Nothing leaves this Mac", "Free and open source, with no account and no analytics.", "lock.fill", .green)
-            point("Light on your Mac", "Features that are off do not run at all.", "leaf.fill", .mint)
+            point("Everything is optional", "Choose features as you go. Use the dots below to jump to any chapter.", "switch.2", .blue)
+            point("No tracking", "Free and open source, with no account and no analytics.", "lock.fill", .green)
+            point("Light on your Mac", "Turn off helpers you don’t use in Overview.", "leaf.fill", .mint)
         }
     }
 
@@ -164,9 +168,10 @@ struct OnboardingView: View {
             )
             SettingsToggle(
                 "Clipboard History",
-                detail: "Press \(appModel.clipboard.shortcut.displaySymbol) to find something you copied earlier. It is kept on this Mac only.",
+                detail: "Press \(appModel.clipboard.shortcut.displaySymbol) to search copied text, images and files. Pin favourites to keep them handy.",
                 isOn: Binding(get: { appModel.clipboard.isEnabled }, set: { appModel.clipboard.isEnabled = $0 })
             )
+
         }
     }
 
@@ -243,7 +248,7 @@ struct OnboardingView: View {
         Section {
             PermissionSettingsRow(
                 title: "Screen Recording",
-                detail: "Optional. Shows live window thumbnails in Dock Previews and Window Switcher. Without it you still get app icons.",
+                detail: "Needed for Quick Capture and live window thumbnails. Window switching still works with app icons.",
                 systemImage: "rectangle.on.rectangle",
                 tint: .purple,
                 state: appModel.permissions.screenRecording,
@@ -253,7 +258,7 @@ struct OnboardingView: View {
         } header: {
             Text("Optional Permission")
         } footer: {
-            SettingsFooter("macOS asks separately, and only when you first use them, for app volumes, the name of your Wi-Fi network, and connecting Bluetooth devices.")
+            SettingsFooter("macOS asks separately, and only when you first use them, for app volumes, the name of your Wi-Fi network, connecting Bluetooth devices and scanning Downloads for installers.")
         }
     }
 
@@ -291,7 +296,16 @@ struct OnboardingView: View {
             if appModel.activeProfile.isThreeFingerTapEnabled {
                 tip("Tap a link with three fingers", "It opens in a new tab.", .input)
             }
-            tip("Explore the rest in settings", "Keep Awake, the Dock's size and hiding, spacing for other menu bar icons, and profiles.", .overview)
+            if appModel.capture.enabled {
+                tip("Press \(appModel.capture.shortcut.displaySymbol)", "Review the snip, then press Return to \(appModel.capture.destination.action.lowercased()) or Escape to cancel.", .quickCapture)
+            }
+            if appModel.stats.layout.enabled {
+                tip("Click a menu bar reading", "See activity and choose which details appear in System Stats.", .statistics)
+            }
+            tip("Keep a long task running", "Start a timed Keep Awake session from Quick Controls.", .keepAwake)
+            tip("Make room for your work", "Adjust the Dock’s size and hiding behaviour.", .dockSettings)
+            tip("Set up another workspace", "Create a profile to keep different window, Dock and input settings.", .profiles)
+            tip("Review your storage", "Check Mole’s scan results and reveal items in Finder.", .cleaner)
         }
 
         Section {
@@ -326,7 +340,16 @@ struct OnboardingView: View {
     }
 
     private func tip(_ title: String, _ detail: String, _ section: SettingsSection) -> some View {
-        point(title, detail, section.symbolName, section.tint)
+        Button {
+            appModel.completeOnboarding()
+            appModel.selectedSection = section
+        } label: {
+            HStack {
+                point(title, detail, section.symbolName, section.tint)
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+            }.contentShape(.rect)
+        }.buttonStyle(.plain).help("Finish and open " + section.title)
     }
 
     private func point(_ title: String, _ detail: String, _ symbolName: String, _ tint: Color) -> some View {
@@ -348,14 +371,20 @@ struct OnboardingView: View {
 
     private var footer: some View {
         ZStack {
-            HStack(spacing: 7) {
+            HStack(spacing: 0) {
                 ForEach(OnboardingStep.allCases) { candidate in
-                    Capsule()
-                        .fill(candidate == step ? Color.accentColor : Color.secondary.opacity(0.3))
-                        .frame(width: candidate == step ? 20 : 7, height: 7)
+                    Button { show(candidate) } label: {
+                        Capsule()
+                            .fill(candidate == step ? Color.accentColor : Color.secondary.opacity(0.3))
+                            .frame(width: candidate == step ? 20 : 7, height: 7)
+                            .frame(width: candidate == step ? 30 : 20, height: 32).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain).help(candidate.title(appName: appName))
+                    .accessibilityLabel(candidate.title(appName: appName))
+                    .accessibilityAddTraits(candidate == step ? .isSelected : [])
                 }
             }
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .contain)
             .accessibilityLabel("Step \(step.rawValue + 1) of \(OnboardingStep.allCases.count)")
 
             HStack(spacing: 12) {
@@ -390,7 +419,7 @@ struct OnboardingView: View {
 }
 
 enum OnboardingStep: Int, CaseIterable, Identifiable {
-    case welcome, windows, menuBar, keyboard, input, permissions, finish
+    case welcome, windows, menuBar, statistics, keyboard, capture, input, cleaning, permissions, finish
 
     var id: Int { rawValue }
 
@@ -414,18 +443,24 @@ enum OnboardingStep: Int, CaseIterable, Identifiable {
         case .windows: "Find Any Window"
         case .menuBar: "A Menu Bar That Fits"
         case .keyboard: "Keep Your Hands on the Keys"
+        case .capture: "Take a Snip. Make It Yours."
+        case .statistics: "Your Mac at a Glance"
+        case .cleaning: "See What’s Taking Up Space"
         case .input: "Scroll and Click Your Way"
-        case .permissions: "One Permission to Allow"
+        case .permissions: "Choose What to Allow"
         case .finish: "You’re All Set"
         }
     }
 
     func subtitle(appName: String) -> String {
         switch self {
-        case .welcome: "Small improvements that make a Mac feel like yours."
+        case .welcome: "Take a quick tour and choose how your Mac works for you."
         case .windows: "See them from the Dock, or flick through them with ⌥ Tab."
         case .menuBar: "Less space between icons, and one panel for everything behind them."
         case .keyboard: "Open apps, place windows, and paste what you copied earlier."
+        case .capture: "Choose an area, window or display. Add a note, draw an arrow or cover private details before you share."
+        case .statistics: "Click a reading to see its history. Click the M for Quick Controls."
+        case .cleaning: "Scan with Mole, check the results in Finder and review your selection before anything moves to the Trash."
         case .input: "Tune the trackpad and the mouse separately."
         case .permissions: "\(appName) can’t see windows or respond to shortcuts without it."
         case .finish: "\(appName) is running, and lives in the menu bar."

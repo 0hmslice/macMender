@@ -18,7 +18,7 @@ struct NonActivatingSearchField: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
+        let field = PanelSearchField()
         field.isBordered = false
         field.isBezeled = false
         field.drawsBackground = false
@@ -38,8 +38,8 @@ struct NonActivatingSearchField: NSViewRepresentable {
         }
         if context.coordinator.lastFocusRequestID != focusRequestID {
             context.coordinator.lastFocusRequestID = focusRequestID
-            DispatchQueue.main.async {
-                nsView.window?.makeFirstResponder(nsView)
+            if let window = nsView.window, window.isKeyWindow, nsView.currentEditor() == nil {
+                window.makeFirstResponder(nsView)
             }
         }
     }
@@ -76,5 +76,15 @@ struct NonActivatingSearchField: NSViewRepresentable {
                 return false
             }
         }
+    }
+}
+
+/// Install the actual field as soon as SwiftUI attaches it, including on first presentation.
+final class PanelSearchField: NSTextField {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        window.initialFirstResponder = self
+        if window.isKeyWindow { window.makeFirstResponder(self) }
     }
 }

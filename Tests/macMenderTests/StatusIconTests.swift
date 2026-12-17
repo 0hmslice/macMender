@@ -135,3 +135,13 @@ struct AppIconSpacingTests {
         #expect(!AppIconSpacingService.isSandboxed(URL(fileURLWithPath: "/usr/bin/true")))
     }
 }
+
+@Test func hiddenWiFiSignalDoesNotMeanDisconnected() {
+    for hidden in [0, -127] {
+        let status = WiFiStatus(isPoweredOn: true, rssi: hidden, linked: true)
+        #expect(status == .connected(bars: nil))
+        #expect(status.summary == "Connected")
+        #expect(WiFiStatus(isPoweredOn: false, rssi: hidden, linked: true) == .off)
+        #expect(WiFiStatus(isPoweredOn: true, rssi: hidden, linked: false) == .notConnected)
+    }
+}

@@ -11,12 +11,15 @@ extension SettingsSection {
         switch self {
         case .overview: .blue
         case .launcher: .pink
+        case .quickCapture: .indigo
         case .clipboard: Color(red: 0.91, green: 0.65, blue: 0.10)
         case .dockPreviews: .indigo
         case .windowSwitcher: .purple
         case .dockSettings: .cyan
         case .input: .orange
         case .keepAwake: .brown
+        case .statistics: .blue
+        case .cleaner: .teal
         case .menuBarSpacing: .mint
         case .general: .gray
         case .profiles: .blue
@@ -26,21 +29,72 @@ extension SettingsSection {
     }
 }
 
+/// SF Symbols include typographic side bearings. A square tile needs the visible
+/// ink centred, independently of the text baseline and the sidebar's label style.
+@MainActor
+private enum TileGlyph {
+    private static let cache = NSCache<NSString, NSImage>()
+
+    static func image(_ name: String) -> NSImage? {
+        if let cached = cache.object(forKey: name as NSString) { return cached }
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 80, weight: .medium)) else { return nil }
+        var rect = CGRect(origin: .zero, size: symbol.size)
+        guard let source = symbol.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return symbol }
+        let w = source.width, h = source.height
+        var mask = [UInt8](repeating: 0, count: w * h * 4)
+        let bounds = mask.withUnsafeMutableBytes { bytes -> CGRect? in
+            guard let context = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                          bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return nil }
+            context.draw(source, in: CGRect(x: 0, y: 0, width: w, height: h))
+            var left = w, top = h, right = -1, bottom = -1
+            for y in 0..<h {
+                for x in 0..<w where bytes[(y * w + x) * 4 + 3] > 16 {
+                    left = min(left, x)
+                    right = max(right, x)
+                    top = min(top, y)
+                    bottom = max(bottom, y)
+                }
+            }
+            guard right >= left, bottom >= top else { return nil }
+            return CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
+        }
+        guard let bounds, let cropped = source.cropping(to: bounds) else { return symbol }
+        let result = NSImage(cgImage: cropped, size: bounds.size)
+        result.isTemplate = true
+        cache.setObject(result, forKey: name as NSString)
+        return result
+    }
+}
+
 /// A rounded, coloured tile holding a symbol, in the style of System Settings.
 struct SettingsIconTile: View {
     var systemImage: String
     var tint: Color
     var size: CGFloat = 28
 
+    // Match the parity of the tile and symbol so both share a pixel centre at 1× and 2×.
+    private var glyphSize: CGFloat { size - 2 * (size * 0.16).rounded() }
+
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size * 0.255, style: .continuous)
+        shape
             .fill(tint.gradient)
+            .overlay {
+                shape.strokeBorder(.linearGradient(colors: [.white.opacity(0.28), .white.opacity(0.04)],
+                                                  startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
+            }
             .frame(width: size, height: size)
             .overlay {
-                Image(systemName: systemImage)
-                    .font(.system(size: size * 0.52, weight: .medium))
-                    .foregroundStyle(.white)
-                    .symbolRenderingMode(.monochrome)
+                if let glyph = TileGlyph.image(systemImage) {
+                    Image(nsImage: glyph).renderingMode(.template)
+                        .resizable().interpolation(.high).scaledToFit()
+                        .frame(width: glyphSize, height: glyphSize)
+                        .foregroundStyle(.white)
+                } else {
+                    Image(systemName: systemImage).foregroundStyle(.white)
+                }
             }
             .accessibilityHidden(true)
     }

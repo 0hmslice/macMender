@@ -54,12 +54,16 @@ private struct DetailRouter: View {
             OverviewView(appModel: appModel)
         case .launcher:
             LauncherSettingsView(appModel: appModel)
+        case .quickCapture:
+            QuickCaptureSettings(capture: appModel.capture, paused: appModel.store.config.safeModeEnabled)
         case .clipboard:
             ClipboardSettingsView(appModel: appModel)
         case .general:
             GeneralSettingsView(appModel: appModel)
         case .keepAwake:
             KeepAwakeView(service: appModel.keepAwake, isPaused: appModel.store.config.safeModeEnabled)
+        case .statistics: StatsSettings(stats: appModel.stats)
+        case .cleaner: CleaningSettings(cleaner: appModel.cleaner)
         case .menuBarSpacing:
             MenuBarSpacingView(appModel: appModel)
         case .input:

@@ -32,6 +32,9 @@ final class AppModel: ObservableObject {
     let multitouchMiddleClick: MultitouchMiddleClickService
     let globalHotkeys: GlobalHotkeyService
     let launcher: LauncherService
+    let stats = MacStats()
+    let cleaner = MoleCleaner()
+    let capture: QuickCapture
     let clipboard: ClipboardHistoryService
     let keepAwake = KeepAwakeService()
 
@@ -70,6 +73,7 @@ final class AppModel: ObservableObject {
         self.multitouchMiddleClick = multitouchMiddleClick
         self.globalHotkeys = globalHotkeys
         self.launcher = launcher ?? LauncherService(permissions: permissions, hotkey: globalHotkeys)
+        self.capture = QuickCapture(hotkey: globalHotkeys)
         self.clipboard = clipboard ?? ClipboardHistoryService(
             hotkey: globalHotkeys,
             historyURL: store.applicationSupportDirectory.appendingPathComponent("clipboard-history.json")
@@ -401,15 +405,18 @@ final class AppModel: ObservableObject {
         applyActivationPolicy()
         let runtimePaused = store.config.safeModeEnabled || !store.config.hasCompletedOnboarding
 
+        stats.setPaused(runtimePaused)
         if runtimePaused {
             keepAwake.stop()
             windowSwitcher.cancel()
             dockPreview.stop()
             launcher.stop()
             clipboard.stop()
+            capture.stop()
         } else {
             launcher.start()
             clipboard.start()
+            capture.start()
         }
 
         systemEvents.update(
@@ -514,6 +521,7 @@ final class AppModel: ObservableObject {
             dockHover.objectWillChange.eraseToAnyPublisher(),
             multitouchMiddleClick.objectWillChange.eraseToAnyPublisher(),
             launcher.objectWillChange.eraseToAnyPublisher(),
+            capture.objectWillChange.eraseToAnyPublisher(),
             clipboard.objectWillChange.eraseToAnyPublisher(),
             keepAwake.objectWillChange.eraseToAnyPublisher()
         ]
@@ -567,12 +575,13 @@ final class AppModel: ObservableObject {
             self?.requestMainWindow(section: .launcher)
             _ = self?.focusPreferencesWindow()
         }
-        launcher.onPasteClipboardContent = { [weak self] content in
-            self?.clipboard.pasteText(content)
+        launcher.onPasteClipboardContent = { [weak self] id in
+            guard let self, let item = self.clipboard.entries.first(where: { $0.id == id }) else { return }
+            self.clipboard.paste(item)
         }
         launcher.clipboardContextProvider = { [weak self] in
             guard let self else { return ("", []) }
-            return (self.clipboard.shortcut.displaySymbol, self.clipboard.entries)
+            return (self.clipboard.shortcut.displaySymbol, self.clipboard.isEnabled ? self.clipboard.entries : [])
         }
     }
 
@@ -583,6 +592,8 @@ final class AppModel: ObservableObject {
                     guard let self, !self.store.config.safeModeEnabled, self.store.config.hasCompletedOnboarding else { return }
                     self.launcher.start()
                     self.clipboard.start()
+                    self.capture.start()
+                    self.stats.setPaused(false)
                 }
             }.store(in: &cancellables)
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
@@ -593,6 +604,8 @@ final class AppModel: ObservableObject {
                     self?.systemEvents.stop()
                     self?.launcher.stop()
                     self?.clipboard.stop()
+                    self?.capture.stop()
+                    self?.stats.setPaused(true)
                 }
             }.store(in: &cancellables)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
@@ -606,6 +619,8 @@ final class AppModel: ObservableObject {
                     self?.multitouchMiddleClick.stop()
                     self?.launcher.stop()
                     self?.clipboard.stop()
+                    self?.capture.stop()
+                    self?.stats.setPaused(true)
                 }
             }.store(in: &cancellables)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)

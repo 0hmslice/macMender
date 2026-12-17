@@ -553,7 +553,7 @@ enum LauncherSearchEngine {
             for entry in clipboardEntries {
                 guard matchedClips < 3 else { break }
                 let preview = entry.previewText.replacingOccurrences(of: "\n", with: " ")
-                if preview.localizedCaseInsensitiveContains(needle) {
+                if entry.matches(needle) {
                     let clipped = preview.count > 72 ? String(preview.prefix(72)) + "…" : preview
                     scored.append((
                         .clipboardSnippet(

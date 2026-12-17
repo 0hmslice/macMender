@@ -36,3 +36,18 @@ import Testing
     profile.setThreeFingerTapEnabled(true)
     #expect(profile.isThreeFingerTapEnabled)
 }
+
+@Test func snippingToolHasItsOwnSearchableFeature() {
+    #expect(SettingsSection.quickCapture.group == .features)
+    #expect(SettingsSection.matching("snipping tool") == [.quickCapture])
+    #expect(SettingsSection.matching("screenshot") == [.quickCapture])
+    #expect(SettingsSection.matching("menu bar style").contains(.statistics))
+}
+
+@Test @MainActor func onboardingArtworkMatchesDisplayPixels() throws {
+    for size in [120, 128, 240, 256] {
+        let bitmap = try #require(TourAppIcon.bitmap(pixels: size))
+        #expect(bitmap.width == size && bitmap.height == size)
+        #expect(TourAppIcon.bitmap(pixels: size) === bitmap)
+    }
+}

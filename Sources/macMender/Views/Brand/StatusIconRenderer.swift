@@ -84,7 +84,7 @@ enum StatusIconRenderer {
         let image = switch status {
         case .unavailable, .off: wifiSymbol("wifi.slash")
         case .notConnected: wifiSymbol(value: 0)
-        case .connected(let bars): wifiSymbol(value: Double(bars) / 3)
+        case .connected(let bars): wifiSymbol(value: Double(bars ?? 3) / 3)
         }
         draw(image, at: x, raisedBy: 1)
     }
