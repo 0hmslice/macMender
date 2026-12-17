@@ -6,6 +6,8 @@ struct OnboardingStage: View {
     var step: OnboardingStep
     var settings: StatusIconSettings
     var launcherShortcut: String
+    @ObservedObject var capture: QuickCapture
+    @ObservedObject var stats: MacStats
 
     /// Counts up while the page is open. Each illustration shows two or three moments in turn.
     @State private var moment = 0
@@ -15,16 +17,17 @@ struct OnboardingStage: View {
         illustration
             .frame(maxWidth: .infinity)
             .frame(height: step == .finish ? 176 : 244)
-            .background { OnboardingBackdrop(colors: step.colors) }
+            .background { OnboardingBackdrop(colors: step.colors, shifted: moment % 2 == 1) }
             .clipShape(.rect(cornerRadius: 26, style: .continuous))
             // The backdrop is the same in both appearances, so what sits on it is too.
             .environment(\.colorScheme, .dark)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .task {
+            .task(id: reduceMotion) {
                 guard !reduceMotion else { return }
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1.8))
+                    guard !Task.isCancelled else { return }
                     withAnimation(.smooth(duration: 0.55)) { moment += 1 }
                 }
             }
@@ -37,6 +40,9 @@ struct OnboardingStage: View {
         case .windows: WindowsIllustration(moment: moment)
         case .menuBar: MenuBarIllustration(moment: moment, settings: settings)
         case .keyboard: KeyboardIllustration(moment: moment, launcherShortcut: launcherShortcut)
+        case .capture: CaptureScene(moment: moment, capture: capture)
+        case .statistics: StatsScene(moment: moment, layout: stats.layout)
+        case .cleaning: CleaningScene(moment: moment)
         case .input: InputIllustration(moment: moment)
         case .finish: FinishIllustration()
         case .permissions: EmptyView()
@@ -51,6 +57,9 @@ private extension OnboardingStep {
         case .windows: [.purple, .indigo, .pink, .blue]
         case .menuBar: [.teal, .blue, .green, .indigo]
         case .keyboard: [.pink, .orange, .purple, .red]
+        case .capture: [.indigo, .cyan, .pink, .purple]
+        case .statistics: [.indigo, .blue, .mint, .cyan]
+        case .cleaning: [.teal, .mint, .blue, .indigo]
         case .input: [.orange, .pink, .yellow, .purple]
         case .permissions, .finish: [.blue, .teal, .indigo, .green]
         }
@@ -59,6 +68,7 @@ private extension OnboardingStep {
 
 private struct OnboardingBackdrop: View {
     var colors: [Color]
+    var shifted: Bool
 
     var body: some View {
         GeometryReader { proxy in
@@ -72,6 +82,8 @@ private struct OnboardingBackdrop: View {
                         .frame(width: size.width * 0.5)
                         .position(x: size.width * spots[index].x, y: size.height * spots[index].y)
                         .blur(radius: 60)
+                        .offset(x: shifted ? (index == 2 ? -46 : 32) : 0, y: shifted ? (index == 1 ? -24 : 20) : 0)
+                        .animation(.easeInOut(duration: 1.8), value: shifted)
                 }
             }
         }
@@ -81,8 +93,10 @@ private struct OnboardingBackdrop: View {
 // MARK: - Pages
 
 private struct WelcomeIllustration: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var arrived = false
     var moment: Int
-    private let sections: [SettingsSection] = [.dockPreviews, .menuBarSpacing, .launcher, .windowSwitcher, .clipboard, .input]
+    private let sections: [SettingsSection] = [.dockPreviews, .statistics, .launcher, .quickCapture, .clipboard, .cleaner]
 
     var body: some View {
         ZStack {
@@ -94,15 +108,16 @@ private struct WelcomeIllustration: View {
                     .font(.system(size: 21, weight: .medium))
                     .frame(width: 54, height: 54)
                     .macMenderGlassSurface(radius: 27, bordered: false)
-                    .scaleEffect(isLifted ? 1.14 : 1)
-                    .offset(x: side * (row == 1 ? 210 : 128), y: (row - 1) * 66)
+                    .scaleEffect(arrived ? (isLifted ? 1.14 : 1) : 0.35)
+                    .rotationEffect(.degrees(arrived ? 0 : side * 28))
+                    .offset(x: arrived ? side * (row == 1 ? 210 : 128) : 0, y: arrived ? (row - 1) * 66 : 0)
+                    .animation(reduced ? nil : .spring(duration: 0.82, bounce: 0.28).delay(Double(index % 3) * 0.09), value: arrived)
             }
-            Image(nsImage: MacMenderBrandAssets.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 128, height: 128)
+            TourAppIcon(side: 128)
                 .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
-        }
+                .scaleEffect(arrived ? 1 : 0.74)
+                .animation(reduced ? nil : .spring(duration: 0.7, bounce: 0.35), value: arrived)
+        }.onAppear { arrived = true }
     }
 }
 
@@ -338,10 +353,7 @@ private struct FinishIllustration: View {
     @State private var isShown = false
 
     var body: some View {
-        Image(nsImage: MacMenderBrandAssets.applicationIconImage)
-            .resizable()
-            .interpolation(.high)
-            .frame(width: 120, height: 120)
+        TourAppIcon(side: 120)
             .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
             .overlay(alignment: .bottomTrailing) {
                 Image(systemName: "checkmark")

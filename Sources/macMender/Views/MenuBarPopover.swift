@@ -6,6 +6,10 @@ struct MenuBarPopover: View {
     static let width: CGFloat = 380
     var openSettingsAction: () -> Void
     var closeAction: () -> Void
+    @State var showStats = false
+    @State private var expanded: Reading?
+    @State private var sortMemory = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var glass
     private var isPaused: Bool { appModel.store.config.safeModeEnabled }
 
@@ -21,6 +25,45 @@ struct MenuBarPopover: View {
     }
 
     private var controls: some View {
+        VStack(spacing: ControlPanelLayout.gap) {
+            HStack(spacing: 10) {
+                HStack(spacing: 2) {
+                    tab("Controls", icon: "switch.2", stats: false)
+                    tab("Stats", icon: "chart.xyaxis.line", stats: true)
+                }.padding(4).controlPanelGlass(radius: 22, id: "tabs", in: glass)
+                shortcut("Cleaning", icon: "sparkles", section: .cleaner)
+                if showStats { shortcut("Customize Stats", icon: "slider.horizontal.3", section: .statistics) }
+            }
+            if showStats { StatsDashboard(stats: appModel.stats, expanded: $expanded, sortMemory: $sortMemory) }
+            else { quickControls }
+        }
+    }
+
+    private func tab(_ title: String, icon: String, stats: Bool) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { showStats = stats }
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(showStats == stats ? Color.black : .white)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background {
+                    if showStats == stats {
+                        Capsule().fill(.white).matchedGeometryEffect(id: "activeTab", in: glass)
+                    }
+                }.contentShape(.capsule)
+        }.buttonStyle(.plain).accessibilityAddTraits(showStats == stats ? .isSelected : [])
+    }
+
+    private func shortcut(_ name: String, icon: String, section: SettingsSection) -> some View {
+        Button { openSettings(section: section) } label: {
+            Image(systemName: icon).font(.system(size: 16, weight: .medium))
+                .frame(width: 44, height: 44).contentShape(.circle)
+        }.buttonStyle(ControlPanelButtonStyle()).controlPanelGlass(radius: 22, id: name, in: glass)
+            .help(name).accessibilityLabel(name)
+    }
+
+    private var quickControls: some View {
         VStack(spacing: ControlPanelLayout.gap) {
             HStack(spacing: ControlPanelLayout.gap) {
                 actionTile("Launcher", .launcher, appModel.launcher.isEnabled ? appModel.launcher.launcherShortcut.displaySymbol : "Open") {
@@ -216,7 +259,7 @@ struct MenuBarPopover: View {
                 Text(title)
             }
             .font(.system(size: 13, weight: .medium))
-            .frame(minWidth: 98, minHeight: 34)
+            .frame(minWidth: 98, maxWidth: .infinity, minHeight: 34)
             .contentShape(.capsule)
         }
         .buttonStyle(ControlPanelButtonStyle())

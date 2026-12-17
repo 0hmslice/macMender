@@ -178,7 +178,7 @@ struct ControlPanelView: View {
             state.isEnabled = isMuted != nil
             state.help = isMuted.map { $0 ? "Unmute \(name)" : "Mute \(name)" } ?? "\(name) can’t be muted"
         case .screenshot:
-            state.opens("camera.viewfinder", subtitle: "⇧⌘5") { open(.screenshot) }
+            state.opens("camera.viewfinder", subtitle: appModel.capture.enabled ? appModel.capture.shortcut.displaySymbol : "⇧⌘5") { open(.screenshot) }
         case .lockScreen:
             state.opens("lock.fill", subtitle: "⌃⌘Q") { open(.lockScreen) }
         case .launcher:
@@ -249,7 +249,7 @@ extension ControlPanelItem {
 
 private extension WiFiStatus {
     var strength: Double {
-        if case .connected(let bars) = self { Double(bars) / 3 } else { 1 }
+        if case .connected(let bars) = self { Double(bars ?? 3) / 3 } else { 1 }
     }
 }
 

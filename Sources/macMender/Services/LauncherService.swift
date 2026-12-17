@@ -72,7 +72,7 @@ final class LauncherService: ObservableObject {
 
     var onOpenClipboard: (() -> Void)?
     var onOpenSettings: (() -> Void)?
-    var onPasteClipboardContent: ((String) -> Void)?
+    var onPasteClipboardContent: ((UUID) -> Void)?
     var clipboardContextProvider: (() -> (shortcut: String, entries: [ClipboardEntry]))?
 
     let appCatalog: AppCatalogService
@@ -191,9 +191,26 @@ final class LauncherService: ObservableObject {
     }
 
     func show() {
-        snapAssist.dismiss()
+        if snapAssist.isShowing { snapAssist.dismiss() }
         if let frontmost = NSWorkspace.shared.frontmostApplication {
             targetApplication = frontmost
+        }
+
+        let panel = ensurePanel()
+        positionPanel(panel)
+        panel.presentSearch()
+        focusRequestID &+= 1
+        let request = focusRequestID
+        isShowing = true
+        installLocalKeyMonitor()
+
+        // AppKit may finish key-window transfer on the next turn. Never reclaim
+        // focus for a closed panel or replace text already entered by the user.
+        let needsKeyRetry = !panel.isKeyWindow
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isShowing, self.focusRequestID == request else { return }
+            if needsKeyRetry, !panel.isKeyWindow, panel.isVisible { panel.makeKey() }
+            panel.focusSearch()
         }
 
         // Instant in-memory state refresh (zero disk I/O on open).
@@ -207,14 +224,6 @@ final class LauncherService: ObservableObject {
         } else {
             updateResults(resetSelection: true)
         }
-
-        let panel = ensurePanel()
-        positionPanel(panel)
-        isShowing = true
-        panel.orderFrontRegardless()
-        panel.makeKey()
-        focusRequestID &+= 1
-        installLocalKeyMonitor()
     }
 
     func dismiss() {
@@ -279,10 +288,10 @@ final class LauncherService: ObservableObject {
                 Self.runPowerCommand("sleepnow")
             }
 
-        case .clipboardSnippet(_, _, let content, _):
+        case .clipboardSnippet(let id, _, let content, _):
             dismiss()
             if let onPasteClipboardContent {
-                onPasteClipboardContent(content)
+                onPasteClipboardContent(id)
             } else {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(content, forType: .string)
@@ -375,6 +384,12 @@ final class LauncherService: ObservableObject {
             ) { [weak self] in
                 self?.toggle()
             } && !launcherShortcut.isUsedByMacOS
+            if isHotkeyRegistered, panel == nil {
+                // Build the field while hidden so the first shortcut doesn't wait on SwiftUI.
+                let panel = ensurePanel()
+                positionPanel(panel)
+                panel.contentView?.layoutSubtreeIfNeeded()
+            }
         } else {
             hotkey.unregister(id: Self.launcherHotkeyID)
             isHotkeyRegistered = false
@@ -481,9 +496,14 @@ final class LauncherService: ObservableObject {
             object: panel,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 guard let self, self.isShowing else { return }
-                self.dismiss()
+                let request = self.focusRequestID
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isShowing, self.focusRequestID == request,
+                          self.panel?.isKeyWindow == false else { return }
+                    self.dismiss()
+                }
             }
         }
 
@@ -506,7 +526,9 @@ final class LauncherService: ObservableObject {
     private func installLocalKeyMonitor() {
         removeLocalKeyMonitor()
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.isShowing else { return event }
+            guard let self, self.isShowing, let panel = self.panel, panel.isKeyWindow,
+                  event.window == nil || event.window === panel else { return event }
+            panel.focusSearch()
 
             // Cmd+1 through Cmd+9 instant launch (Alfred / Raycast style).
             let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -554,7 +576,30 @@ final class LauncherService: ObservableObject {
 
 /// Borderless non-activating panel that can still become key so the search field
 /// receives keyboard input without stealing focus from the frontmost application.
-private final class LauncherPanel: NSPanel {
+final class LauncherPanel: NSPanel {
+    func presentSearch() {
+        if let field = initialFirstResponder as? PanelSearchField {
+            field.stringValue = ""
+            field.currentEditor()?.string = ""
+        }
+        // Ask for keyboard ownership before drawing the glass and results.
+        makeKey()
+        orderFrontRegardless()
+        if !isKeyWindow { makeKey() }
+        focusSearch()
+    }
+
+    override func becomeKey() {
+        super.becomeKey()
+        focusSearch()
+    }
+
+    func focusSearch() {
+        guard isKeyWindow, let field = initialFirstResponder as? PanelSearchField,
+              field.window === self, field.currentEditor() == nil else { return }
+        makeFirstResponder(field)
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }

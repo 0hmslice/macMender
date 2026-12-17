@@ -90,9 +90,9 @@ struct ControlPanelDetailCard: View {
         if case .connected(let bars) = monitor.wifi {
             let details = monitor.wifiDetails
             ControlPanelDetailRow(
-                symbolName: "wifi", symbolValue: Double(bars) / 3, isOn: true,
+                symbolName: "wifi", symbolValue: Double(bars ?? 3) / 3, isOn: true,
                 title: details.networkName ?? "Connected",
-                detail: bars == 3 ? "Strong signal" : bars == 2 ? "Good signal" : "Weak signal"
+                detail: bars == nil ? "Wi-Fi connected" : bars == 3 ? "Strong signal" : bars == 2 ? "Good signal" : "Weak signal"
             )
             VStack(spacing: 6) {
                 if let address = details.ipAddress { ControlPanelCopyRow(title: "IP Address", value: address) }

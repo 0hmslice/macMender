@@ -1,4 +1,5 @@
 import Combine
+import AppKit
 import Foundation
 
 /// The Wi-Fi, sound, and battery state behind macMender's own menu bar icons.
@@ -13,13 +14,15 @@ final class SystemStatusMonitor: ObservableObject {
     @Published private(set) var battery: BatteryStatus?
     @Published private(set) var batteryDetails: BatteryDetails?
 
+    private var wifiRefresh: Task<Void, Never>?
+    private var wakeObserver: AnyCancellable?
     private let wifiReader = WiFiReader()
     private let soundReader = SoundReader()
     private let batteryReader = BatteryReader()
     private var activeModules: Set<StatusModule> = []
     /// Set while the control panel is open, so the details follow the connection.
     var isShowingWiFiDetails = false {
-        didSet { if isShowingWiFiDetails, !oldValue { Task { await loadWiFiDetails() } } }
+        didSet { if isShowingWiFiDetails, !oldValue { refreshWiFi() } }
     }
     private var powerModeObserver: AnyCancellable?
 
@@ -85,6 +88,8 @@ final class SystemStatusMonitor: ObservableObject {
         switch module {
         case .wifi:
             wifiReader.start()
+            wakeObserver = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+                .receive(on: RunLoop.main).sink { [weak self] _ in self?.refreshWiFi() }
             refreshWiFi()
         case .sound:
             soundReader.start()
@@ -100,7 +105,10 @@ final class SystemStatusMonitor: ObservableObject {
 
     private func stop(_ module: StatusModule) {
         switch module {
-        case .wifi: wifiReader.stop()
+        case .wifi:
+            wifiRefresh?.cancel()
+            wakeObserver = nil
+            wifiReader.stop()
         case .sound: soundReader.stop()
         case .battery:
             batteryReader.stop()
@@ -109,8 +117,10 @@ final class SystemStatusMonitor: ObservableObject {
     }
 
     private func refreshWiFi() {
-        Task {
+        wifiRefresh?.cancel()
+        wifiRefresh = Task {
             let status = await wifiReader.read()
+            guard !Task.isCancelled else { return }
             if status != wifi { wifi = status }
             if isShowingWiFiDetails { await loadWiFiDetails() }
         }

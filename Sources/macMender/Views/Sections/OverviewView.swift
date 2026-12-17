@@ -55,6 +55,16 @@ struct OverviewView: View {
                     isOn: Binding(get: { appModel.clipboard.isEnabled }, set: { appModel.clipboard.isEnabled = $0 })
                 )
                 featureRow(
+                    .quickCapture,
+                    summary: shortcutSummary(
+                        isOn: appModel.capture.enabled,
+                        isRegistered: appModel.capture.registered,
+                        shortcut: appModel.capture.shortcut,
+                        action: "snip and mark up a screenshot"
+                    ),
+                    isOn: Binding(get: { appModel.capture.enabled }, set: { appModel.capture.enabled = $0 })
+                )
+                featureRow(
                     .dockPreviews,
                     summary: dockPreviewSummary,
                     isOn: Binding(

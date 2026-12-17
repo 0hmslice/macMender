@@ -120,14 +120,14 @@ enum WiFiStatus: Equatable, Sendable {
     case off
     case notConnected
     /// Signal strength in thirds, 1 to 3, so small changes do not redraw the menu bar.
-    case connected(bars: Int)
+    case connected(bars: Int?)
 
-    init(isPoweredOn: Bool, rssi: Int) {
+    init(isPoweredOn: Bool, rssi: Int, linked: Bool = false) {
         if !isPoweredOn {
             self = .off
-        } else if rssi == 0 {
-            // Core WLAN reports zero when there is no network.
-            self = .notConnected
+        } else if rssi >= 0 || rssi <= -127 {
+            // Some macOS versions hide RSSI even when the link is up.
+            self = linked ? .connected(bars: nil) : .notConnected
         } else {
             self = .connected(bars: rssi >= -60 ? 3 : rssi >= -72 ? 2 : 1)
         }
@@ -145,6 +145,7 @@ enum WiFiStatus: Equatable, Sendable {
         case .unavailable: "No Wi-Fi on this Mac"
         case .off: "Off"
         case .notConnected: "Not connected"
+        case .connected(nil): "Connected"
         case .connected(let bars): bars == 3 ? "Connected, strong signal" : bars == 2 ? "Connected, good signal" : "Connected, weak signal"
         }
     }

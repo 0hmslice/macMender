@@ -8,6 +8,11 @@ struct MenuBarSpacingView: View {
     var body: some View {
         SettingsPage(section: .menuBarSpacing) {
             StatusIconSettingsSection(appModel: appModel)
+            Section {
+                SettingsRow(title: "System Stats", detail: "Preview and change the readings beside the M.") {
+                    Button("Menu Bar Styles…") { appModel.selectedSection = .statistics }
+                }
+            }
 
             Section {
                 MenuBarSpacingPreview(

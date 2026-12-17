@@ -183,7 +183,12 @@ final class StatusIconController: NSObject {
         panel.close()
         switch destination {
         case .url(let url): NSWorkspace.shared.open(url)
-        case .screenshot: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app"))
+        case .screenshot:
+            if let capture = appModel?.capture, capture.enabled {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { capture.capture() }
+            } else {
+                NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app"))
+            }
         case .lockScreen: PrivateWindowAPI.lockScreen()
         case .launcher: appModel?.launcher.show()
         case .clipboard: appModel?.clipboard.show()

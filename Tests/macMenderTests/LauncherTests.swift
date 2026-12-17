@@ -1,3 +1,5 @@
+import AppKit
+import CryptoKit
 import CoreGraphics
 import Foundation
 import XCTest
@@ -122,14 +124,14 @@ final class LauncherTests: XCTestCase {
     func testClipboardHistoryFileIsPrivateAndRemovedWhenEmpty() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = ClipboardHistoryStore(url: directory.appendingPathComponent("clipboard-history.json"))
+        let store = ClipboardHistoryStore(url: directory.appendingPathComponent("clipboard-history.json"), testKey: SymmetricKey(size: .bits256))
         let entry = ClipboardEntry(id: UUID(), content: "sample", copiedAt: Date(timeIntervalSince1970: 0), isPinned: false, sourceAppName: nil)
-        store.save([entry])
-        store.save([entry])
+        try store.save([entry])
+        try store.save([entry])
         let attributes = try FileManager.default.attributesOfItem(atPath: store.url.path)
         XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
-        XCTAssertEqual(store.load(), [entry])
-        store.save([])
+        XCTAssertEqual(try store.load(), [entry])
+        try store.save([])
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.url.path))
     }
 
@@ -147,5 +149,23 @@ final class LauncherTests: XCTestCase {
 
     func testMacCanLockItsScreen() {
         XCTAssertTrue(PrivateWindowAPI.canLockScreen)
+    }
+}
+
+extension LauncherTests {
+    @MainActor
+    func testLauncherSearchFieldRegistersBeforeFirstPresentation() {
+        _ = NSApplication.shared
+        let panel = LauncherPanel(contentRect: CGRect(x: 0, y: 0, width: 320, height: 60),
+                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let field = PanelSearchField(frame: CGRect(x: 0, y: 0, width: 260, height: 24))
+        panel.contentView?.addSubview(field)
+        XCTAssertTrue(panel.initialFirstResponder === field)
+        XCTAssertTrue(panel.canBecomeKey)
+        XCTAssertFalse(panel.canBecomeMain)
+        field.stringValue = "typed"
+        panel.focusSearch()
+        XCTAssertEqual(field.stringValue, "typed")
+        XCTAssertFalse(panel.isVisible)
     }
 }

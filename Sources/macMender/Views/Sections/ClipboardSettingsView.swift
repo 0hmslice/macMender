@@ -25,9 +25,15 @@ struct ClipboardSettingsView: View {
             }
 
             Section {
+                SettingsRow(title: "Screenshots", detail: "Capture and mark up a snip, even with history off.") {
+                    Button("Quick Capture…") { appModel.selectedSection = .quickCapture }
+                }
+            }
+            if let error = clipboard.archiveError { Text(error).foregroundStyle(.orange) }
+            Section {
                 SettingsToggle(
                     "Enable clipboard history",
-                    detail: "Remembers the last 40 things you copy, plus any you pin.",
+                    detail: "Remember text, formatting, links, images and files.",
                     isOn: Binding(
                         get: { clipboard.isEnabled },
                         set: { clipboard.isEnabled = $0 }
@@ -49,19 +55,19 @@ struct ClipboardSettingsView: View {
                 }
             } header: {
                 Text("Activation")
-            } footer: {
-                SettingsFooter("History stays on this Mac, in a file only your account can open. Copies that password managers mark as private are skipped, but anything else you copy is kept until you clear it.")
             }
+
+            HistoryOptions(history: clipboard)
 
             Section {
                 if clipboard.entries.isEmpty {
-                    Text(clipboard.isEnabled ? "Nothing yet. Copy some text or a link and it appears here." : "Turn on clipboard history to start keeping what you copy.")
+                    Text(clipboard.isEnabled ? "Nothing yet. Copy an item and it appears here." : "Turn on clipboard history to start keeping what you copy.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(clipboard.entries.prefix(15)) { entry in
                         HStack(alignment: .center, spacing: 10) {
-                            Image(systemName: entry.isPinned ? "pin.fill" : (entry.isURL ? "link" : "doc.text"))
+                            Image(systemName: entry.isPinned ? "pin.fill" : entry.symbol)
                                 .font(.system(size: 12))
                                 .foregroundStyle(entry.isPinned ? SettingsSection.clipboard.tint : .secondary)
                                 .frame(width: 18)

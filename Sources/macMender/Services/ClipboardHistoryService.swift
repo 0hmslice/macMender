@@ -7,12 +7,21 @@ import SwiftUI
 struct ClipboardEntry: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let content: String
-    let copiedAt: Date
+    var copiedAt: Date
     var isPinned: Bool
-    let sourceAppName: String?
+    var sourceAppName: String?
+    var format: Format?
+    var payload: Data?
+    var files: [URL]?
+    var recognizedText: String?
+
+    // Payloads live outside the index so every new copy doesn't rewrite all images.
+    enum CodingKeys: CodingKey {
+        case id, content, copiedAt, isPinned, sourceAppName, format, files, recognizedText
+    }
 
     var isURL: Bool {
-        guard let url = URL(string: content.trimmingCharacters(in: .whitespacesAndNewlines)),
+        guard content.utf8.count < 8192, let url = URL(string: content.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else {
             return false
@@ -21,51 +30,21 @@ struct ClipboardEntry: Identifiable, Codable, Equatable, Sendable {
     }
 
     var previewText: String {
-        content
+        String(content.prefix(512))
             .replacingOccurrences(of: "\r\n", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
-/// Reads and writes the history as a file that only the current user can open.
-struct ClipboardHistoryStore {
-    let url: URL
-
-    func load() -> [ClipboardEntry] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([ClipboardEntry].self, from: data)) ?? []
-    }
-
-    func save(_ entries: [ClipboardEntry]) {
-        let fileManager = FileManager.default
-        guard !entries.isEmpty else {
-            try? fileManager.removeItem(at: url)
-            return
-        }
-        guard let data = try? JSONEncoder().encode(entries) else { return }
-        try? fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        // Created with its permissions first, so the contents are never readable by others.
-        if !fileManager.fileExists(atPath: url.path) {
-            fileManager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
-        }
-        try? data.write(to: url)
-    }
-}
-
-/// A local history of copied text, pasted into the active app from a floating panel.
-///
-/// Off until the person turns it on, because it keeps what they copy. Copies that password
-/// managers mark as concealed are skipped, and the history is a file only this user can read.
-/// macOS does not announce clipboard changes, so a tolerant timer compares a change counter.
 @MainActor
 final class ClipboardHistoryService: ObservableObject {
     @Published var isEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
             if isEnabled {
-                start()
+                if active { start() }
             } else {
-                stop()
+                stopPollingAndDismiss()
             }
         }
     }
@@ -74,7 +53,7 @@ final class ClipboardHistoryService: ObservableObject {
             if let data = try? JSONEncoder().encode(shortcut) {
                 UserDefaults.standard.set(data, forKey: Self.customShortcutKey)
             }
-            if isEnabled {
+            if active && isEnabled && !locked {
                 registerHotkey()
             }
         }
@@ -95,14 +74,28 @@ final class ClipboardHistoryService: ObservableObject {
     private let hotkey: GlobalHotkeyService
     private var pollTimer: Timer?
     private var lastObservedChangeCount: Int
-    private var lastSelfWrittenChangeCount: Int = -1
     private var panel: ClipboardPopoverPanel?
     private var localKeyMonitor: Any?
     private var resignKeyObserver: Any?
 
     private static let hotkeyID: UInt32 = 2
-    private static let maxUnpinnedEntries = 40
-    private static let maxCharactersPerEntry = 8_192
+    private var active = false
+    private var locked = false
+    private let writer = DispatchQueue(label: "macMender.clipboard.archive", qos: .utility)
+    private let scanner = DispatchQueue(label: "macMender.clipboard.scan", qos: .utility)
+    private var lastExpiry = Date.distantPast
+    @Published var archiveError: String?
+    @Published var filter = ClipFilter.all { didSet { selectedIndex = 0 } }
+    @Published var preview = false
+    @Published var limit = (UserDefaults.standard.object(forKey: "clipboard.limit") as? Int) ?? 100 {
+        didSet { UserDefaults.standard.set(limit, forKey: "clipboard.limit"); persistEntries() }
+    }
+    @Published var days = UserDefaults.standard.integer(forKey: "clipboard.days") {
+        didSet { UserDefaults.standard.set(days, forKey: "clipboard.days"); persistEntries() }
+    }
+    @Published var excluded = UserDefaults.standard.stringArray(forKey: "clipboard.excluded") ?? [] {
+        didSet { UserDefaults.standard.set(excluded, forKey: "clipboard.excluded") }
+    }
     private static let enabledKey = "macMender.clipboard.enabled"
     private static let customShortcutKey = "macMender.clipboard.customShortcut"
 
@@ -127,16 +120,20 @@ final class ClipboardHistoryService: ObservableObject {
             self.shortcut = .defaultClipboard
         }
 
-        entries = store.load()
+        do {
+            entries = try store.load()
+            if !entries.isEmpty { persistEntries() }
+        } catch {
+            locked = true
+            archiveError = "Couldn’t unlock or read history. The original files are untouched. Check Keychain access and reopen macMender."
+        }
     }
 
     var filteredEntries: [ClipboardEntry] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let base = sortedEntries
-        guard !needle.isEmpty else { return base }
-        return base.filter {
-            $0.content.lowercased().contains(needle)
-                || ($0.sourceAppName?.lowercased().contains(needle) ?? false)
+        return sortedEntries.filter {
+            (filter == .all || (filter == .pins && $0.isPinned) || filter == $0.kind)
+                && (needle.isEmpty || $0.matches(needle))
         }
     }
 
@@ -153,8 +150,9 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     func start() {
-        guard isEnabled else {
-            stop()
+        active = true
+        guard isEnabled, !locked else {
+            stopPollingAndDismiss()
             return
         }
         startPolling()
@@ -164,6 +162,12 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     func stop() {
+        active = false
+        stopPollingAndDismiss()
+        writer.sync {}
+    }
+
+    private func stopPollingAndDismiss() {
         dismiss()
         stopPolling()
         hotkey.unregister(id: Self.hotkeyID)
@@ -179,6 +183,9 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     func show() {
+        guard active, isEnabled, !locked else { return }
+        preview = false
+        filter = .all
         captureClipboardIfChanged()
         query = ""
         selectedIndex = 0
@@ -214,39 +221,24 @@ final class ClipboardHistoryService: ObservableObject {
         paste(entry)
     }
 
-    func paste(_ entry: ClipboardEntry) {
+    func paste(_ entry: ClipboardEntry, plain: Bool = false, copy: Bool = false) {
         #if DEBUG
         // A panel shown for a screenshot must never touch the clipboard or type into whatever the person is using.
         guard ProcessInfo.processInfo.environment["MACMENDER_PREVIEW_SNAPSHOT"] == nil else { return }
         #endif
-        writeToPasteboard(entry.content)
+        guard entry.write(to: .general, plainText: plain) else { NSSound.beep(); return }
+        lastObservedChangeCount = NSPasteboard.general.changeCount
         promoteToTop(entry)
         dismiss()
 
-        guard AXIsProcessTrusted() else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-            Self.synthesizeCommandV()
-        }
-    }
-
-    func pasteText(_ text: String) {
-        #if DEBUG
-        // A panel shown for a screenshot must never touch the clipboard or type into whatever the person is using.
-        guard ProcessInfo.processInfo.environment["MACMENDER_PREVIEW_SNAPSHOT"] == nil else { return }
-        #endif
-        writeToPasteboard(text)
-        if let existing = entries.first(where: { $0.content == text }) {
-            promoteToTop(existing)
-        }
-        guard AXIsProcessTrusted() else { return }
+        guard !copy, AXIsProcessTrusted() else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
             Self.synthesizeCommandV()
         }
     }
 
     func copyOnly(_ entry: ClipboardEntry) {
-        writeToPasteboard(entry.content)
-        promoteToTop(entry)
+        paste(entry, copy: true)
     }
 
     func togglePin(_ entry: ClipboardEntry) {
@@ -282,13 +274,13 @@ final class ClipboardHistoryService: ObservableObject {
     private func startPolling() {
         guard pollTimer == nil else { return }
         lastObservedChangeCount = NSPasteboard.general.changeCount
-        let timer = Timer(timeInterval: 0.65, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.35, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.captureClipboardIfChanged()
             }
         }
         // Coalesce wakeups for minimal CPU & battery impact.
-        timer.tolerance = 0.2
+        timer.tolerance = 0.08
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
     }
@@ -299,81 +291,80 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private func captureClipboardIfChanged() {
-        let pasteboard = NSPasteboard.general
-        let currentCount = pasteboard.changeCount
-        guard currentCount != lastObservedChangeCount else { return }
-        lastObservedChangeCount = currentCount
-        guard currentCount != lastSelfWrittenChangeCount else { return }
-
-        if let types = pasteboard.types, !Self.concealedTypes.isDisjoint(with: types) {
-            return
+        guard active, isEnabled, !locked else { return }
+        if days > 0, Date().timeIntervalSince(lastExpiry) > 60 {
+            lastExpiry = Date()
+            if entries.contains(where: { !$0.isPinned && $0.copiedAt < cutoff }) { persistEntries() }
         }
-
-        guard let rawString = pasteboard.string(forType: .string) else { return }
-        let trimmed = rawString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, rawString.count <= Self.maxCharactersPerEntry else { return }
-
-        let sourceApp = NSWorkspace.shared.frontmostApplication?.localizedName
-        if let existingIndex = entries.firstIndex(where: { $0.content == rawString }) {
-            let wasPinned = entries[existingIndex].isPinned
-            entries.remove(at: existingIndex)
-            entries.insert(
-                ClipboardEntry(id: UUID(), content: rawString, copiedAt: Date(), isPinned: wasPinned, sourceAppName: sourceApp),
-                at: 0
-            )
-        } else {
-            entries.insert(
-                ClipboardEntry(id: UUID(), content: rawString, copiedAt: Date(), isPinned: false, sourceAppName: sourceApp),
-                at: 0
-            )
+        let board = NSPasteboard.general
+        let count = board.changeCount
+        guard count != lastObservedChangeCount else { return }
+        lastObservedChangeCount = count
+        let app = NSWorkspace.shared.frontmostApplication
+        guard !excluded.contains(app?.bundleIdentifier ?? ""),
+              var item = ClipboardEntry.read(board, source: app?.localizedName),
+              count == board.changeCount else { return }
+        if let idx = entries.firstIndex(where: {
+            $0.content == item.content && $0.files == item.files && $0.format == item.format && $0.payload == item.payload
+        }) {
+            let name = item.sourceAppName
+            item = entries.remove(at: idx)
+            item.sourceAppName = name
+            item.copiedAt = Date()
         }
-
-        trimHistory()
+        entries.insert(item, at: 0)
         persistEntries()
-    }
-
-    private func writeToPasteboard(_ text: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-        lastSelfWrittenChangeCount = pasteboard.changeCount
-        lastObservedChangeCount = pasteboard.changeCount
+        if item.isImage && item.recognizedText == nil {
+            let image = item
+            scanner.async { [weak self] in
+                guard let text = image.scan() else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, let i = self.entries.firstIndex(where: { $0.id == image.id }) else { return }
+                    self.entries[i].recognizedText = text
+                    self.persistEntries()
+                }
+            }
+        }
     }
 
     private func promoteToTop(_ entry: ClipboardEntry) {
         guard let idx = entries.firstIndex(where: { $0.id == entry.id }) else { return }
-        let item = entries.remove(at: idx)
-        entries.insert(
-            ClipboardEntry(
-                id: item.id,
-                content: item.content,
-                copiedAt: Date(),
-                isPinned: item.isPinned,
-                sourceAppName: item.sourceAppName
-            ),
-            at: 0
-        )
+        var item = entries.remove(at: idx)
+        item.copiedAt = Date()
+        entries.insert(item, at: 0)
         persistEntries()
     }
 
-    private func trimHistory() {
-        var unpinnedSeen = 0
-        entries.removeAll { entry in
-            if entry.isPinned { return false }
-            unpinnedSeen += 1
-            return unpinnedSeen > Self.maxUnpinnedEntries
-        }
-    }
+    private var cutoff: Date { days > 0 ? Date().addingTimeInterval(-86400 * Double(days)) : .distantPast }
 
     private func persistEntries() {
-        store.save(entries)
+        guard !locked else { return }
+        let threshold = cutoff
+        let maximum = limit
+        var count = 0
+        var bytes = 0
+        entries.removeAll { item in
+            if item.isPinned { return false }
+            count += 1
+            bytes += item.size
+            return count > maximum || bytes > 64 * 1024 * 1024 || item.copiedAt < threshold
+        }
+        selectedIndex = min(selectedIndex, max(0, filteredEntries.count - 1))
+        writer.async { [weak self, store, entries] in
+            do {
+                try store.save(entries)
+                Task { @MainActor [weak self] in self?.archiveError = nil }
+            } catch {
+                Task { @MainActor [weak self] in self?.archiveError = "Couldn’t save changes to encrypted history. Check Keychain access and free space." }
+            }
+        }
     }
 
     private func ensurePanel() -> ClipboardPopoverPanel {
         if let panel { return panel }
 
         // Includes room around the glass for its shadow.
-        let size = CGSize(width: 432, height: 488)
+        let size = CGSize(width: 508, height: 508)
         let panel = ClipboardPopoverPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -427,6 +418,26 @@ final class ClipboardHistoryService: ObservableObject {
         removeLocalKeyMonitor()
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isShowing else { return event }
+            if let item = self.selectedEntry {
+                if event.modifierFlags.contains(.command) {
+                    switch event.keyCode {
+                    case 8: self.copyOnly(item)
+                    case 35: self.togglePin(item)
+                    case 51: self.delete(item)
+                    case 16: self.preview.toggle()
+                    default: return event
+                    }
+                    return nil
+                }
+                if event.keyCode == 49 && (self.query.isEmpty || self.preview) {
+                    self.preview.toggle()
+                    return nil
+                }
+                if [36, 76].contains(event.keyCode), event.modifierFlags.contains(.option) {
+                    self.paste(item, plain: true)
+                    return nil
+                }
+            }
             switch event.keyCode {
             case 126: // Up
                 self.moveSelection(delta: -1)
@@ -438,7 +449,7 @@ final class ClipboardHistoryService: ObservableObject {
                 self.pasteSelected()
                 return nil
             case 53: // Escape
-                self.dismiss()
+                if self.preview { self.preview = false } else { self.dismiss() }
                 return nil
             default:
                 return event

@@ -125,6 +125,8 @@ cat >"$INFO_PLIST" <<PLIST
   <string>$BUILD_NUMBER</string>
   <key>LSMinimumSystemVersion</key>
   <string>$MIN_SYSTEM_VERSION</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Cleaning scans Downloads for disk images and installer packages. Only items you select and confirm are moved to Trash.</string>
   <key>NSLocationWhenInUseUsageDescription</key>
   <string>macOS requires Location access before an app can show the name of your Wi-Fi network. Your location is never read or stored.</string>
   <key>NSAudioCaptureUsageDescription</key>

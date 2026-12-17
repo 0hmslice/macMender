@@ -185,8 +185,11 @@ private final class CarbonHotKeyRegistry {
             return OSStatus(eventNotHandledErr)
         }
 
-        Task { @MainActor in
-            handler()
+        // Claim the panel's keyboard focus before returning to the next key event.
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { handler() }
+        } else {
+            Task { @MainActor in handler() }
         }
         return noErr
     }

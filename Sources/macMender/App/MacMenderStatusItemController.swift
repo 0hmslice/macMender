@@ -50,10 +50,13 @@ final class MacMenderStatusItemController: NSObject {
 
     private func presentQuickControls(toggle: Bool) {
         guard let appModel, let window = statusItem?.button?.window else { return }
+        let width = statusItem?.button?.image?.size.width ?? 22
+        let offset = NSEvent.mouseLocation.x - window.frame.midX + width / 2
         let content = MenuBarPopover(
             appModel: appModel,
             openSettingsAction: { [weak self] in self?.openPreferences?() },
-            closeAction: { [weak self] in self?.presenter.close() }
+            closeAction: { [weak self] in self?.presenter.close() },
+            showStats: toggle && width > Self.statusItemImageSize.width && offset > Self.statusItemImageSize.width
         )
         if toggle {
             presenter.toggle(content, below: window.frame, on: window.screen)
@@ -68,7 +71,17 @@ final class MacMenderStatusItemController: NSObject {
         let image = brandImage.copy() as? NSImage ?? brandImage
         image.isTemplate = true
         image.size = Self.statusItemImageSize
-        button.image = image
+        if let stats = appModel?.stats, stats.layout.enabled, !stats.paused, let sample = stats.sample, !stats.layout.strip.isEmpty {
+            let keys = stats.layout.order.filter(stats.layout.strip.contains)
+            button.image = StatsWidget.strip(keys: keys, widgets: stats.layout.widgets ?? [:], sample: sample, history: stats.history,
+                                             colours: stats.layout.colours ?? [:], bits: stats.layout.networkBits == true)
+            button.toolTip = keys.map { $0.rawValue + "  " + sample.summary($0) }.joined(separator: "\n")
+            button.setAccessibilityValue(button.toolTip)
+        } else {
+            button.image = image
+            button.toolTip = AppIdentity.displayName
+            button.setAccessibilityValue(nil)
+        }
         button.imagePosition = .imageOnly
         button.setAccessibilityLabel(AppIdentity.displayName)
     }
@@ -84,7 +97,7 @@ final class MacMenderStatusItemController: NSObject {
             return
         }
         statusItem.length = Self.statusItemLength(
-            imageWidth: Self.statusItemImageSize.width,
+            imageWidth: statusItem.button?.image?.size.width ?? Self.statusItemImageSize.width,
             spacingValue: spacingValue
         )
     }
@@ -108,6 +121,13 @@ final class MacMenderStatusItemController: NSObject {
 
     private func bindSpacingUpdates(from appModel: AppModel) {
         cancellables.removeAll()
+
+        appModel.stats.$sample.combineLatest(appModel.stats.$layout)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateIcon()
+                self?.updateStatusItemLength()
+            }.store(in: &cancellables)
 
         appModel.menuBarSpacing.$currentValues
             .receive(on: RunLoop.main)
